@@ -1,0 +1,29 @@
+# Lefthook configuration for TypeScript + Bun
+# https://lefthook.dev/
+
+min_version: 1.6.0
+
+pre-commit:
+  parallel: true
+  commands:
+    # Security: Secret detection
+    gitleaks:
+      run: gitleaks protect --staged --no-banner --redact
+      fail_text: "Secrets detected. Remove before committing."
+
+    # Lint + Format (Biome handles both)
+    biome:
+      glob: "*.{js,ts,jsx,tsx,json,jsonc}"
+      run: bunx biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      stage_fixed: true
+
+pre-push:
+  parallel: true
+  commands:
+    # Type checking
+    typecheck:
+      run: bunx tsc --noEmit
+
+    # Tests (Bun built-in test runner)
+    test:
+      run: bun test

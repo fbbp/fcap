@@ -1,0 +1,12 @@
+# https://moonrepo.dev/docs/config/workspace
+$schema: 'https://moonrepo.dev/schemas/workspace.json'
+
+# This is a template repository - no projects by default
+# When you add apps/packages, uncomment and configure:
+# projects:
+#   - 'apps/*'
+#   - 'packages/*'
+
+vcs:
+  manager: 'git'
+  defaultBranch: 'main'

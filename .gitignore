@@ -1,0 +1,88 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# IDE/editor
+.idea/
+.vscode/
+.history/
+*.swp
+*.swo
+
+# Logs and temp
+*.log
+*.tmp
+*.bak
+*.orig
+*.cache
+
+# Node / JS
+node_modules/
+dist/
+build/
+.next/
+.nuxt/
+.cache/
+coverage/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+venv/
+.venv/
+env/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+
+# Go
+bin/
+vendor/
+coverage.out
+
+# Rust
+target/
+
+# Java / Kotlin / Gradle
+.gradle/
+out/
+target/
+build/
+
+# Ruby
+.bundle/
+vendor/bundle/
+.yardoc/
+tmp/
+coverage/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+
+# Docker / Compose
+.env
+.env.*.local
+
+# Misc
+.DS_Store
+.svn/
+.hg/
+*.iml
+
+# moon
+.moon/cache
+.moon/docker
+.claude/settings.local.json
+
+# Claude session plans
+plans/

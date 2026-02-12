@@ -1,0 +1,14 @@
+# https://moonrepo.dev/docs/config/toolchain
+$schema: 'https://moonrepo.dev/schemas/toolchain.json'
+
+# Toolchain configuration for this template
+# Uncomment and configure as needed when adding projects
+
+# Example: Enable Node.js
+# node:
+#   version: '20.0.0'
+#   packageManager: 'npm'
+
+# Example: Enable Bun
+# bun:
+#   version: '1.0.0'

@@ -1,0 +1,22 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate YAML files
+        run: |
+          for f in $(find . -name "*.yml" -o -name "*.yaml"); do
+            echo "Checking $f"
+            python3 -c "import yaml; yaml.safe_load(open('$f'))" || exit 1
+          done
+      - name: Validate JSON files
+        run: |
+          for f in $(find . -name "*.json" ! -path "./.git/*"); do
+            echo "Checking $f"
+            python3 -c "import json; json.load(open('$f'))" || exit 1
+          done
