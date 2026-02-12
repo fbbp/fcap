@@ -86,3 +86,12 @@ coverage/
 
 # Claude session plans
 plans/
+
+# Swift
+.build/
+.swiftpm/
+Package.resolved
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/

@@ -1,23 +1,7 @@
-# プロジェクト CLAUDE.md
+# fcap
 
-グローバル設定（~/.claude/）を継承。プロジェクト固有のルールのみ定義。
+Screen OCR → NDJSON stream for AI agents. Swift 6 / ScreenCaptureKit / Vision.
 
----
+## Do NOT
 
-## プロジェクト概要
-
-[プロジェクトの説明、技術スタック、主要機能を記入]
-
----
-
-## 継承するグローバル設定
-
-以下は ~/.claude/ のグローバル設定を継承（本ファイルでは再定義しない）:
-
-- コア哲学（~/.claude/CLAUDE.md）
-- セキュリティ（~/.claude/rules/security.md）
-- コーディングスタイル（~/.claude/rules/coding-style.md）
-- テスト要件（~/.claude/rules/testing.md）
-- Git ワークフロー（~/.claude/rules/git-workflow.md）
-- エージェント連携（~/.claude/rules/agents.md）
-- パフォーマンス（~/.claude/rules/performance.md）
+- FastCapCore に I/O・シリアライズを追加（出力形式は CLI 層 NDJSONWriter の責務）
