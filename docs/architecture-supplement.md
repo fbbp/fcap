@@ -227,14 +227,30 @@ public struct FcapCommand: AsyncParsableCommand {
     @Option(name: [.customShort("n"), .long]) var count: Int?  // nil = continuous
     @Option(name: [.customShort("e"), .long]) var every: Int = 1  // seconds between frames
 
+    public func validate() throws {
+        guard every >= 1 else {
+            throw ValidationError("--every must be at least 1 second")
+        }
+    }
+
     public func run() async throws {
         // Setup: line-buffered stdout for pipe consumers, ignore SIGPIPE
         setlinebuf(stdout)
         signal(SIGPIPE, SIG_IGN)
 
+        // SIGINT/SIGTERM: graceful stop via task cancellation
+        let task = Task { try await captureLoop() }
+        for sig in [SIGINT, SIGTERM] {
+            signal(sig) { _ in task.cancel() }
+        }
+
+        try await task.value
+    }
+
+    private func captureLoop() async throws {
         // Priority 0: Permission check (before any ScreenCaptureKit operation)
         guard ScreenPermission.isAuthorized() else {
-            print(NDJSONWriter.serializeError(.permissionDenied))
+            writeLine(NDJSONWriter.serializeError(.permissionDenied))
             throw ExitCode(1)
         }
 
@@ -244,16 +260,16 @@ public struct FcapCommand: AsyncParsableCommand {
                 switch list {
                 case .displays:
                     let displays = try await ScreenDiscovery.displays()
-                    print(NDJSONWriter.serialize(displays))
+                    writeLine(NDJSONWriter.serialize(displays))
                 case .windows:
                     let windows = try await ScreenDiscovery.windows()
-                    print(NDJSONWriter.serialize(windows))
+                    writeLine(NDJSONWriter.serialize(windows))
                 }
             } catch let error as CaptureError {
-                print(NDJSONWriter.serializeError(error))
+                writeLine(NDJSONWriter.serializeError(error))
                 throw ExitCode(1)
             } catch {
-                print(NDJSONWriter.serializeInternalError(error))
+                writeLine(NDJSONWriter.serializeInternalError(error))
                 throw ExitCode(1)
             }
             return
@@ -272,26 +288,39 @@ public struct FcapCommand: AsyncParsableCommand {
 
             if let count {
                 for await frame in capturer.frames().prefix(count) {
-                    print(NDJSONWriter.serialize(frame))
+                    guard writeLine(NDJSONWriter.serialize(frame)) else { break }
                 }
             } else {
                 for await frame in capturer.frames() {
-                    print(NDJSONWriter.serialize(frame))
+                    guard writeLine(NDJSONWriter.serialize(frame)) else { break }
                 }
             }
         } catch let error as CaptureError {
-            print(NDJSONWriter.serializeError(error))
+            writeLine(NDJSONWriter.serializeError(error))
             throw ExitCode(1)
+        } catch is CancellationError {
+            // SIGINT/SIGTERM → graceful exit
+            return
         } catch {
-            print(NDJSONWriter.serializeInternalError(error))
+            writeLine(NDJSONWriter.serializeInternalError(error))
             throw ExitCode(1)
         }
+    }
+
+    /// Write a line to stdout. Returns false on EPIPE (broken pipe → clean exit).
+    @discardableResult
+    private func writeLine(_ line: String) -> Bool {
+        print(line)
+        return !ferror(stdout)
     }
 }
 ```
 
+- `validate()`: `--every >= 1` のバリデーション（ArgumentParser が exit code 2 で処理）
 - `setlinebuf(stdout)`: パイプ接続時のフルバッファリングを行バッファリングに変更（リアルタイム配信保証）
 - `signal(SIGPIPE, SIG_IGN)`: 下流パイプ切断時のクラッシュを防止
+- SIGINT/SIGTERM ハンドラ: Task.cancel() によるキャプチャループの graceful stop
+- `writeLine()`: `ferror(stdout)` で EPIPE 検出 → broken pipe 時に即座に exit 0
 - `ScreenPermission.isAuthorized()`: TCC 権限の事前チェック（全 ScreenCaptureKit 操作の前に実行）
 - ArgumentParser → CaptureConfig への変換
 - CaptureSource の解決（--app, --window, --display, default）
@@ -325,6 +354,7 @@ enum NDJSONWriter {
 - `FrameMetadata.width/height` → `"w"/"h"` 略称マッピング
 - `FrameMetadata.cursorPosition: CGPoint?` → `"cursor": [x, y]` 配列変換
 - optional フィールド（`windowID`, `windowTitle`, `bundleID`）の nil 時 key 省略
+- Discovery キーマッピング: `DisplayInfo.isMain` → `"main"`, `WindowInfo.isOnScreen` → `"onScreen"`（Swift は `is` prefix が慣例、JSON は compact key を採用）
 - Discovery 結果の JSON シリアライズ
 - `CaptureError` → JSON エラー行 (`{"type":"error","code":"...","message":"..."}`) のシリアライズ
 - 任意 `Error` → `internal_error` JSON エラー行のシリアライズ

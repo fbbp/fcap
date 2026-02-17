@@ -41,9 +41,9 @@ def build_prompt() -> str:
 
 
 def main() -> None:
-    api_key = os.environ.get("OPEN_ROUTER_API_KEY", "")
+    api_key = os.environ.get("OPENROUTER_API_KEY", "")
     if not api_key:
-        print("Error: OPEN_ROUTER_API_KEY not set", file=sys.stderr)
+        print("Error: OPENROUTER_API_KEY not set", file=sys.stderr)
         sys.exit(1)
 
     prompt = build_prompt()
