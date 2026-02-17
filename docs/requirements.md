@@ -105,6 +105,8 @@ The output JSON strictly follows this structure:
 
 ### Discovery Output Schema
 
+**Note**: Field names below represent the **JSON output format**. Swift API fields may use different naming conventions (e.g., `isMain` → `"main"`, `isOnScreen` → `"onScreen"`). See `architecture-supplement.md` § NDJSONWriter for mapping details.
+
 #### `-l displays`
 
 ```json
