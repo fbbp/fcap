@@ -12,6 +12,7 @@ Screen OCR → NDJSON stream for AI agents. Swift 6 / ScreenCaptureKit / Vision.
 
 - `docs/requirements.md` — 仕様: NDJSON スキーマ、モード、エラーコード、シグナル処理、stdout 配信保証
 - `docs/architecture-supplement.md` — 設計: Package 構成、Public API、CLI 層責務、テスト構成（実装後に解体）
+- `docs/master-plan.md` — 実装計画: PR 依存グラフ、各 PR スコープ、設計レビュー変更
 
 ### On demand（判断に迷ったとき・レビュー時に参照）
 

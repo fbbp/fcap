@@ -146,6 +146,118 @@ NDJSONWriter のテストのため、executable target (`fcap`) と library targ
 - NDJSONWriter を FastCapCore に移動: "No I/O" 原則に違反。Core は出力形式を知るべきでない
 - `@testable import fcap` で直接テスト: SPM の制約上、CI で不安定になるリスク
 
+### OCREngine の actor 外分離
+
+`recognizeText(in:)` を `ScreenCapturer` actor の internal method から `OCREngine` enum の static method に分離。
+
+根拠:
+- actor 上の method は actor-isolated → テストに ScreenCapturer インスタンスが必要 → TCC 必須で CI テスト不可
+- Vision OCR (~300ms) が actor serial executor をブロックし、`stop()` 等が応答不能になる
+- static method は cooperative thread pool で実行され、actor executor を占有しない
+- ディレクトリ構成の `OCREngine.swift` とも整合
+
+棄却案:
+- actor 上に残して `nonisolated` にする: `CGImage` は `@unchecked Sendable` だが actor 境界の意味が曖昧になる
+
+### Signal handler の DispatchSource 方式への変更
+
+`signal(sig) { _ in task.cancel() }` を `DispatchSource.makeSignalSource` + `TaskGroup` パターンに変更。
+
+根拠:
+- C の `signal()` は `@convention(c)` の関数ポインタのみ受け付ける。Swift クロージャがコンテキスト（`task` 参照）をキャプチャするとコンパイルエラーになる
+- signal handler 内で呼べるのは async-signal-safe 関数のみ。`Task.cancel()` は該当しない
+- `DispatchSource.makeSignalSource` は GCD ベースで安全にシグナルを受信し、`TaskGroup` の structured concurrency と統合可能
+
+棄却案:
+- グローバル変数に `Task` を格納して signal handler から参照: unsafe、race condition のリスク
+- `Foundation.Process` の terminate: 自プロセスには適用不可
+
+### ScreenCapturer ライフサイクルの自動管理
+
+`frames()` が返す `AsyncStream` の `onTermination` で `SCStream.stopCapture()` を自動呼び出し。`stop()` public API を削除。
+
+根拠:
+- consumer が `stop()` を呼び忘れるリソースリーク（SCStream が残存）を防止
+- `defer { Task { await capturer.stop() } }` は fire-and-forget で完了保証がない
+- `frames()` は single-use。2回目の呼び出しは空ストリームを返す。`SCStream` は 1 configuration : 1 stream の関係であり、multiple consumer は意味がない
+
+棄却案:
+- `stop()` を public に残す: consumer に呼び出し責任を課す設計。忘れた場合のリソースリークが silent failure になり、デバッグ困難
+
+### Value types の Equatable 追加
+
+全 public value types (`Frame`, `FrameMetadata`, `TextElement`, `CaptureConfig`, `CaptureSource`, `DisplayInfo`, `WindowInfo`, `CaptureError`) に `Equatable` を追加。
+
+根拠:
+- テストアサーションが `XCTAssertEqual(frame, expected)` の 1 行で済む
+- 全 stored property が既に Equatable であり、auto-synthesized で zero-cost
+- CaptureError には `LocalizedError` も追加し、`errorDescription` で意味のあるメッセージを返す
+
+### WindowInfo.title / bundleID の Optional 化
+
+`WindowInfo.title: String` → `String?`, `bundleID: String` → `String?` に変更。
+
+根拠:
+- `SCWindow.title` は `String?`。一部 system window は genuinely nil
+- `SCWindow.owningApplication?.bundleIdentifier` も nil 可能（helper process 等）
+- nil → "" coercion は「タイトルなし」と「空タイトル」を区別不能にする
+- NDJSONWriter で nil 時は key 省略（他の optional フィールドと一貫）
+
+### AsyncThrowingStream への変更
+
+`ScreenCapturer.frames()` の戻り値を `AsyncStream<Frame>` から `AsyncThrowingStream<Frame, Error>` に変更。
+
+根拠:
+- `AsyncStream` は非 throwing。ストリーム中エラー（SCStream 切断、OCR 3連続失敗）を consumer に伝搬できない
+- consumer は正常完了とエラー完了を区別不能（両方とも `for await` ループの自然終了に見える）
+- `AsyncThrowingStream` なら `continuation.finish(throwing: error)` で consumer の `for try await` に throw 可能
+- CLI 層の既存 `catch let error as CaptureError` ブロックがそのまま機能する
+
+OCR failure counter:
+- `ScreenCapturer` 内部で管理。単発 OCR 失敗 → フレームスキップ（seq gap で消費者が検知）
+- 3連続失敗 → `continuation.finish(throwing: CaptureError.ocrFailed)`
+
+棄却案:
+- `AsyncStream` + `Result<Frame, Error>` を yield: 型安全性が低く、consumer に unwrap 責任を課す
+- エラー専用の別ストリーム: API が複雑化。`AsyncThrowingStream` で一本化する方がシンプル
+
+### awaitTerminationSignal の安全性強化
+
+`awaitTerminationSignal()` に `OSAllocatedUnfairLock` + `withTaskCancellationHandler` を追加。
+
+根拠 (double-resume 防止):
+- SIGINT と SIGTERM が同時到着した場合、`DispatchSource.cancel()` は非同期で即時にハンドラの実行を阻止しない
+- `withCheckedContinuation` の二重 resume は runtime crash（fatal error）
+- `OSAllocatedUnfairLock` でアトミックに resume 済みフラグを管理
+
+根拠 (Task cancellation cleanup):
+- `captureLoop()` が先に完了した場合（`-n` 完了等）、`group.cancelAll()` が発動
+- Task cancellation は `withCheckedContinuation` 内の DispatchSource を自動キャンセルしない → リーク + leaked continuation warning
+- `withTaskCancellationHandler` の `onCancel` で continuation resume + 両 DispatchSource cancel
+- continuation と resumed フラグを `State` tuple に集約し、`onCancel` からもアクセス可能にする
+- `onCancel` が continuation 格納前に発火するレース条件も考慮: resumed フラグで検知し、格納直後に即 resume
+
+### onTermination と actor の相互作用
+
+`AsyncThrowingStream.onTermination` は `@Sendable` 同期クロージャであり、actor method を `await` できない。
+
+採用方針:
+- `Task { [weak self] in try? await self?.stream?.stopCapture() }` による fire-and-forget
+- プロセス終了直前（for await ループ脱出後）のため完了保証は不要
+- `stop()` を public API から削除したため、consumer 側のリソースリークリスクはない
+
+棄却案:
+- `stop()` を public に残して consumer に呼ばせる: 呼び忘れリスク。defer + Task は同じ fire-and-forget
+- SCStream を actor 外に持ち出す: Sendable 安全性が崩れる
+
+### --count バリデーション追加
+
+`validate()` に `--count >= 1` のガードを追加。
+
+根拠:
+- `prefix(-1)` は Swift で trap する。`prefix(0)` は無害だが意味がない
+- ArgumentParser の validate() でユーザーフレンドリーなエラーメッセージを返す方が望ましい
+
 ## 調査・計測
 
 ### Vision Framework OCR ベンチマーク
@@ -175,7 +287,7 @@ Phase 1 は protocol 抽象化なし、境界テストで CI カバレッジを�
 
 ### AsyncStream のバッファリングポリシー
 
-`ScreenCapturer.frames()` が返す `AsyncStream<Frame>` に `.bufferingNewest(1)` を採用。
+`ScreenCapturer.frames()` が返す `AsyncThrowingStream<Frame, Error>` に `.bufferingNewest(1)` を採用。
 
 根拠:
 - ScreenCaptureKit は `minimumFrameInterval` に従いフレームを生成するが、OCR 処理（~300ms）がフレーム間隔を超える場合がある（将来の sub-second 対応時に顕著）

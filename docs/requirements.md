@@ -142,8 +142,8 @@ The output JSON strictly follows this structure:
 ```
 
 * `id`: `CGWindowID`
-* `title`: Window title (may be empty string)
-* `bundleID`: Application bundle ID
+* `title`: Window title (absent if nil)
+* `bundleID`: Application bundle ID (absent if nil, e.g. system helper windows)
 * `displayID`: Display containing the window
 * `onScreen`: Whether the window is currently visible
 
@@ -272,11 +272,15 @@ ScreenCaptureKit requires `kTCCServiceScreenCapture` (system-level TCC, SIP-prot
 
 #### Architectural Implication
 
-Phase 1 does **not** introduce protocol abstraction for ScreenCaptureKit. The OCR processing function is extracted as an internal testable unit:
+Phase 1 does **not** introduce protocol abstraction for ScreenCaptureKit. The OCR processing function is extracted into a standalone `OCREngine` enum:
 
 ```swift
-// FastCapCore internal — testable with synthetic CGImage
-func recognizeText(in image: CGImage) async throws -> [TextElement]
+// FastCapCore — testable with synthetic CGImage on headless CI (no TCC needed)
+public enum OCREngine {
+    public static func recognizeText(in image: CGImage) async throws -> [TextElement]
+}
 ```
+
+`ScreenCapturer` calls `OCREngine.recognizeText(in:)` internally. This separation ensures OCR logic runs on the cooperative thread pool (not the actor's serial executor) and is independently testable on CI.
 
 This keeps the public API simple while achieving high CI coverage on the layers that matter most (NDJSONWriter, OCR pipeline, value types). Protocol abstraction (e.g., `ScreenCaptureProviding`) is deferred to Phase 2 when input source replacement is needed.
