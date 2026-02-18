@@ -145,7 +145,7 @@ The output JSON strictly follows this structure:
 * `title`: Window title (absent if nil)
 * `bundleID`: Application bundle ID (absent if nil, e.g. system helper windows)
 * `displayID`: Display containing the window
-* `onScreen`: Whether the window is currently visible
+* `onScreen`: `true` for visible windows, absent otherwise
 
 ## 5. Operation Modes & Flag Priority
 

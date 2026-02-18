@@ -10,9 +10,9 @@ struct CaptureErrorTests {
     @Test("All cases can be constructed")
     func allCases() {
         _ = CaptureError.permissionDenied
-        _ = CaptureError.displayNotFound
-        _ = CaptureError.windowNotFound
-        _ = CaptureError.applicationNotFound
+        _ = CaptureError.displayNotFound(id: 1)
+        _ = CaptureError.windowNotFound(id: 100)
+        _ = CaptureError.applicationNotFound(bundleID: "com.example.app")
         _ = CaptureError.ocrFailed
         _ = CaptureError.streamFailed(description: "test")
     }
@@ -22,9 +22,12 @@ struct CaptureErrorTests {
     @Test("Same cases are equal")
     func equalCases() {
         #expect(CaptureError.permissionDenied == .permissionDenied)
-        #expect(CaptureError.displayNotFound == .displayNotFound)
-        #expect(CaptureError.windowNotFound == .windowNotFound)
-        #expect(CaptureError.applicationNotFound == .applicationNotFound)
+        #expect(CaptureError.displayNotFound(id: 1) == .displayNotFound(id: 1))
+        #expect(CaptureError.windowNotFound(id: 42) == .windowNotFound(id: 42))
+        #expect(
+            CaptureError.applicationNotFound(bundleID: "com.example.app")
+                == .applicationNotFound(bundleID: "com.example.app")
+        )
         #expect(CaptureError.ocrFailed == .ocrFailed)
         #expect(
             CaptureError.streamFailed(description: "x")
@@ -34,12 +37,18 @@ struct CaptureErrorTests {
 
     @Test("Different cases are not equal")
     func differentCases() {
-        #expect(CaptureError.permissionDenied != .displayNotFound)
-        #expect(CaptureError.ocrFailed != .windowNotFound)
+        #expect(CaptureError.permissionDenied != .displayNotFound(id: 1))
+        #expect(CaptureError.ocrFailed != .windowNotFound(id: 1))
     }
 
-    @Test("streamFailed with different descriptions are not equal")
-    func streamFailedDescriptions() {
+    @Test("Same case with different associated values are not equal")
+    func differentAssociatedValues() {
+        #expect(CaptureError.displayNotFound(id: 1) != .displayNotFound(id: 2))
+        #expect(CaptureError.windowNotFound(id: 1) != .windowNotFound(id: 2))
+        #expect(
+            CaptureError.applicationNotFound(bundleID: "com.a")
+                != .applicationNotFound(bundleID: "com.b")
+        )
         #expect(
             CaptureError.streamFailed(description: "A")
                 != .streamFailed(description: "B")
@@ -58,19 +67,19 @@ struct CaptureErrorTests {
 
     @Test("errorDescription — displayNotFound")
     func descriptionDisplayNotFound() {
-        #expect(CaptureError.displayNotFound.errorDescription == "Display not found")
+        #expect(CaptureError.displayNotFound(id: 2).errorDescription == "Display 2 not found")
     }
 
     @Test("errorDescription — windowNotFound")
     func descriptionWindowNotFound() {
-        #expect(CaptureError.windowNotFound.errorDescription == "Window not found")
+        #expect(CaptureError.windowNotFound(id: 999).errorDescription == "Window 999 not found")
     }
 
     @Test("errorDescription — applicationNotFound")
     func descriptionApplicationNotFound() {
         #expect(
-            CaptureError.applicationNotFound.errorDescription
-                == "Application not found or has no windows"
+            CaptureError.applicationNotFound(bundleID: "com.example.app").errorDescription
+                == "Application com.example.app not found or has no windows"
         )
     }
 

@@ -207,9 +207,9 @@ public struct WindowInfo: Sendable, Equatable {
 
 public enum CaptureError: Error, Sendable, Equatable, LocalizedError {
     case permissionDenied
-    case displayNotFound
-    case windowNotFound
-    case applicationNotFound
+    case displayNotFound(id: CGDirectDisplayID)
+    case windowNotFound(id: CGWindowID)
+    case applicationNotFound(bundleID: String)
     case ocrFailed
     /// underlying の description を String で保持。
     /// Error 型は Sendable 準拠が保証されないため、actor 境界を越える安全性を優先。
@@ -218,9 +218,10 @@ public enum CaptureError: Error, Sendable, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .permissionDenied: "Screen capture permission denied"
-        case .displayNotFound: "Display not found"
-        case .windowNotFound: "Window not found"
-        case .applicationNotFound: "Application not found or has no windows"
+        case .displayNotFound(let id): "Display \(id) not found"
+        case .windowNotFound(let id): "Window \(id) not found"
+        case .applicationNotFound(let bundleID):
+            "Application \(bundleID) not found or has no windows"
         case .ocrFailed: "OCR processing failed"
         case .streamFailed(let description): "Screen capture stream failed: \(description)"
         }
