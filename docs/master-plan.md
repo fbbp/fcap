@@ -12,7 +12,7 @@ fcap コマンドが macOS 上で動作し、画面 OCR → NDJSON ストリー�
 PR-0 (docs + rules + master plan) ← コードなし
   │
   ▼
-PR-1 (scaffold + value types + CI)
+PR-1 (scaffold + value types)
   │     Closes #7, #8, #9, #10, #11, #12, #13
   │
   ├──────────┐
@@ -57,7 +57,7 @@ Distribution (#36-40) は Core 完了後の別フェーズ。
 
 ### PR-1: Project Scaffold + Value Types
 
-Package.swift + 全 value types + ScreenPermission + basic CI。全後続 PR の基盤。
+Package.swift + 全 value types + ScreenPermission。全後続 PR の基盤。
 
 - **Branch**: `feat/scaffold-value-types`
 - **Issues**: Closes #7, #8, #9, #10, #11, #12, #13
@@ -71,13 +71,12 @@ Package.swift + 全 value types + ScreenPermission + basic CI。全後続 PR の
   - `ScreenPermission` — CGPreflightScreenCaptureAccess wrapper。Bool
   - Sources/fcapLib/, Sources/fcap/Main.swift — placeholder
   - Tests/FastCapCoreTests/ — value type unit tests
-  - .github/workflows/ci.yml — basic CI (swift build + swift test)
 - **Design notes**:
   - 全 struct: let フィールドのみ、Sendable + Equatable (auto-synthesized)
   - CaptureError.streamFailed: description: String (not Error) — Sendable safety
   - WindowInfo.title/bundleID: String? — SCWindow API に忠実、nil → key 省略
   - ScreenPermission: コンパイルチェックのみ (TCC 状態依存のため CI テスト不可)
-- **Acceptance**: swift build green, swift test green, CI green
+- **Acceptance**: swift build green, swift test green (ローカル検証。macOS CI は PR-7 で追加)
 
 ---
 
@@ -212,7 +211,7 @@ Frame/Discovery/Error のシリアライズ。PR-2 と並行可能。
 
 ### PR-7: CI Finalization
 
-CI パイプライン最終調整。
+macOS CI (swift build + swift test) の追加 + パイプライン最終調整。コスト対効果を評価の上、導入判断。
 
 - **Branch**: `feat/ci-finalization`
 - **Issues**: Closes #35

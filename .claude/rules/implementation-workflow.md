@@ -31,7 +31,7 @@ PR-N Plan 作成 (Plan Mode)
   │  - swift-reviewer レビュー
   │
   ▼
-PR 作成 → CI green → merge
+PR 作成 → (CI あれば green 確認) → merge
   │
   ▼
 次の PR-N+1 Plan へ
@@ -52,7 +52,7 @@ PR 作成 → CI green → merge
 PR-0 (design docs + master plan + rules)
   │
   ▼
-PR-1 (scaffold + value types + CI)
+PR-1 (scaffold + value types)
   │
   ├──────────┐
   ▼          ▼
