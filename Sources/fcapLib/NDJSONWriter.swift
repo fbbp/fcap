@@ -165,12 +165,8 @@ enum NDJSONWriter {
 
     private static func formatDouble(_ value: Double) -> String {
         guard value.isFinite else { return "null" }
-        if value == value.rounded(.towardZero) && !value.description.contains("e") {
-            // Ensure integer-valued doubles keep one decimal place (2.0, not 2)
-            let intPart = Int64(value)
-            if Double(intPart) == value {
-                return "\(intPart).0"
-            }
+        if let intPart = Int64(exactly: value) {
+            return "\(intPart).0"
         }
         return "\(value)"
     }
@@ -179,11 +175,8 @@ enum NDJSONWriter {
         guard value.isFinite else { return "null" }
         // Use Float's own shortest-round-trip representation to avoid
         // precision artifacts from Float→Double conversion (e.g. 0.98 → 0.9800000190734863)
-        if value == value.rounded(.towardZero) && !value.description.contains("e") {
-            let intPart = Int(value)
-            if Float(intPart) == value {
-                return "\(intPart).0"
-            }
+        if let intPart = Int(exactly: value) {
+            return "\(intPart).0"
         }
         return "\(value)"
     }
