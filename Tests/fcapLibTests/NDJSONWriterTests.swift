@@ -276,6 +276,32 @@ struct NDJSONWriterFrameTests {
         #expect(json.contains("\"scale\":2.0"))
     }
 
+    @Test("serialize frame — non-finite Double produces null")
+    func nonFiniteDouble() throws {
+        let frame = makeFrame(scale: .infinity)
+        let json = NDJSONWriter.serialize(frame)
+        #expect(json.contains("\"scale\":null"))
+
+        let nanFrame = makeFrame(scale: .nan)
+        let nanJSON = NDJSONWriter.serialize(nanFrame)
+        #expect(nanJSON.contains("\"scale\":null"))
+    }
+
+    @Test("serialize frame — non-finite Float confidence produces null")
+    func nonFiniteFloat() throws {
+        let frame = makeFrame(
+            textContent: [
+                TextElement(
+                    text: "X",
+                    rect: CGRect(x: 0, y: 0, width: 1, height: 1),
+                    confidence: .nan
+                ),
+            ]
+        )
+        let json = NDJSONWriter.serialize(frame)
+        #expect(json.contains("\"confidence\":null"))
+    }
+
     @Test("serialize frame — Unicode emoji and CJK text")
     func unicodeText() throws {
         let frame = makeFrame(
