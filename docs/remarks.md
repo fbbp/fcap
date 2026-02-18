@@ -409,3 +409,14 @@ CLAUDE.md に入れるもの: **Claude が推論不可能かつ毎セッショ�
 | docs/remarks.md | /remarks 経由 | 設計判断・調査メモ（本ファイル） |
 | docs/future-solution.md | /vision 経由 | macOS Agent Control Stack 設計 |
 | docs/architecture-supplement.md | /spec 経由 | アーキテクチャ骨格（実装後に解体） |
+
+### 日本語 OCR テストの延期 (PR-2)
+
+PR-2 の OCREngine テストでは日本語テキスト認識テストを含めない。
+
+理由:
+- Vision Framework の日本語認識精度は英語より低く、CI 環境（macOS runner）でフォント・ロケール差によるフレーキーテストのリスクが高い
+- Phase 1 の主要ユースケース（英語 UI テキストの構造化抽出）では英語テストで十分
+- `recognitionLanguages` 未指定でデフォルト `["en"]` を使用中。日本語対応時に `["ja", "en"]` へ変更予定
+
+将来対応: 日本語テストは Phase 2 以降、ロケール制御付きテスト基盤が整った時点で追加。
