@@ -47,11 +47,10 @@ Distribution (#36-40) は Core 完了後の別フェーズ。
 - **Branch**: `docs/design-review-v2`
 - **Files**:
   - `docs/architecture-supplement.md` — レビュー反映 (OCREngine 分離, AsyncThrowingStream, signal handling)
-  - `docs/remarks.md` — 設計判断 7 件追加
+  - `docs/remarks.md` — 設計判断 9 件追加
   - `docs/requirements.md` — OCREngine 参照更新, WindowInfo スキーマ更新
   - `docs/master-plan.md` — 本ファイル
   - `.claude/rules/implementation-workflow.md` — PR 駆動開発ルール
-  - `.gitignore` — plans/ 除外
 - **Acceptance**: ドキュメントがレビュー反映済み、ワークフロー定義済み
 
 ---
@@ -185,7 +184,7 @@ Frame/Discovery/Error のシリアライズ。PR-2 と並行可能。
   - **setlinebuf(stdout)** — パイプ時の行バッファ保証
   - **signal(SIGPIPE, SIG_IGN)** — 下流切断時のクラッシュ防止
   - **SIGINT/SIGTERM**: DispatchSource.makeSignalSource + TaskGroup "first to finish wins"
-  - **awaitTerminationSignal**: OSAllocatedUnfairLock\<State\> で double-resume 防止
+  - **awaitTerminationSignal**: `OSAllocatedUnfairLock<State>` で double-resume 防止
   - **withTaskCancellationHandler** で DispatchSource リーク防止
   - **writeLine()** + ferror(stdout) で EPIPE 検出 → clean exit
   - Flag priority: Discovery (-l) > Capture (-n / continuous)
