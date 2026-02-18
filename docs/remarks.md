@@ -106,6 +106,23 @@ Frame → NDJSON 変換は FastCapCore ではなく CLI 層の NDJSONWriter に�
 - Frame.toNDJSON() を Core に定義: No I/O 原則違反
 - CLI 層で Frame の extension: 定義の所在が不透明、コードリーディング困難
 
+### CaptureError の associated value 追加
+
+`displayNotFound`, `windowNotFound`, `applicationNotFound` に associated value を追加。
+
+変更前: `case displayNotFound` (ID なし)
+変更後: `case displayNotFound(id: CGDirectDisplayID)`
+
+根拠:
+- requirements.md のエラーメッセージ仕様が `"Display 2 not found"` のように ID を含む
+- ID なしの `errorDescription` は仕様と不一致で、NDJSONWriter の `message` フィールドが不正確になる
+- associated value 追加により `errorDescription` が動的メッセージを生成し、仕様に準拠
+- `Equatable` 自動合成は維持される（UInt32, String はすべて Equatable）
+
+棄却案:
+- requirements.md 側を修正して ID なしで妥協: エラーメッセージの情報量が低下し、AI エージェントのデバッグ能力が下がる
+- NDJSONWriter 側で CaptureError を再解析して ID を message に注入: CaptureError の責務が分散し、DRY 違反
+
 ### streamFailed の Error → String 変換
 
 `CaptureError.streamFailed` の associated value を `underlying: Error` から `description: String` に変更。
