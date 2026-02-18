@@ -87,7 +87,7 @@ fcap の想定キャプチャ間隔 (1-5秒) は OCR パイプライン用途で
 ## FastCapCore Public API
 
 ```swift
-public struct CaptureConfig: Sendable {
+public struct CaptureConfig: Sendable, Equatable {
     public let source: CaptureSource
     public let frameInterval: TimeInterval
     public let excludeBundleIDs: Set<String>
@@ -99,6 +99,7 @@ public struct CaptureConfig: Sendable {
         excludeBundleIDs: Set<String> = [],
         autoExcludeTerminal: Bool = true
     ) {
+        precondition(frameInterval > 0, "frameInterval must be positive")
         self.source = source
         self.frameInterval = frameInterval
         self.excludeBundleIDs = excludeBundleIDs
@@ -106,7 +107,7 @@ public struct CaptureConfig: Sendable {
     }
 }
 
-public enum CaptureSource: Sendable {
+public enum CaptureSource: Sendable, Equatable {
     case primaryDisplay
     case display(id: CGDirectDisplayID)
     case window(id: CGWindowID)
@@ -117,7 +118,7 @@ public enum CaptureSource: Sendable {
     // All windows of the app on that display are captured (not just frontmost).
 }
 
-public struct Frame: Sendable {
+public struct Frame: Sendable, Equatable {
     public let timestamp: Date
     public let sequenceNumber: Int
     public let metadata: FrameMetadata
@@ -125,24 +126,34 @@ public struct Frame: Sendable {
 }
 
 /// All fields are pixel-level / normalized values. Optional fields are nil when not applicable
-/// (e.g. windowID is nil in display capture mode). CLI layer omits nil keys from JSON output.
+/// (e.g. windowID is nil in display/app capture mode). CLI layer omits nil keys from JSON output.
 /// All coordinates use top-left origin (x=0 left, y=0 top).
-/// Vision Framework returns bottom-left origin; ScreenCapturer converts internally
+/// Vision Framework returns bottom-left origin; OCREngine converts internally
 /// using observation.boundingBox.toImageCoordinates(imageSize, origin: .upperLeft) (macOS 15+).
-public struct FrameMetadata: Sendable {
+public struct FrameMetadata: Sendable, Equatable {
     public let width: Int               // Pixel dimensions of captured buffer
     public let height: Int              // Pixel dimensions of captured buffer
     public let scale: Double            // Display scale factor (logical = px / scale)
-    public let windowID: CGWindowID?    // Captured window ID (nil in display mode)
-    public let windowTitle: String?     // Window title (nil in display mode)
+    public let windowID: CGWindowID?    // Captured window ID (nil in display/app mode)
+    public let windowTitle: String?     // Window title (nil in display/app mode)
     public let bundleID: String?        // Application bundle ID (nil in display mode)
     public let cursorPosition: CGPoint? // Normalized (0.0-1.0), top-left origin
 }
 
-public struct TextElement: Sendable {
+public struct TextElement: Sendable, Equatable {
     public let text: String
     public let rect: CGRect          // Normalized (0.0 - 1.0), top-left origin
     public let confidence: Float
+}
+
+/// OCR engine — extracted from ScreenCapturer for testability and concurrency safety.
+/// Static methods run on the cooperative thread pool, not on any actor's serial executor.
+/// Testable with synthetic CGImage on headless CI (no display/TCC needed).
+public enum OCREngine {
+    /// Perform OCR on a CGImage and return recognized text elements.
+    /// Coordinates are converted to top-left origin using
+    /// observation.boundingBox.toImageCoordinates(imageSize, origin: .upperLeft) (macOS 15+).
+    public static func recognizeText(in image: CGImage) async throws -> [TextElement]
 }
 
 public actor ScreenCapturer {
@@ -152,14 +163,23 @@ public actor ScreenCapturer {
     /// バッファリングポリシー: .bufferingNewest(1)
     /// OCR 処理が frameInterval を超えた場合、最新フレームのみ保持し古いフレームを破棄。
     /// メモリ膨張を防止しつつ、常に最新の画面状態を返す。
-    public func frames() -> AsyncStream<Frame>
-
-    /// stop は best-effort。SCStream.stopCapture() の失敗はログ出力のみ。
-    public func stop()
-
-    // Internal — extracted for testability (see Section 7.1 Test Strategy)
-    // Testable with synthetic CGImage on headless CI (no display/TCC needed)
-    internal func recognizeText(in image: CGImage) async throws -> [TextElement]
+    ///
+    /// エラー伝搬: AsyncThrowingStream により、ストリーム中のエラー
+    /// (CaptureError.ocrFailed on 3 consecutive failures, .streamFailed on SCStream error)
+    /// を consumer に throw する。consumer の `for try await` ループで自然にキャッチ可能。
+    ///
+    /// OCR failure counter: ScreenCapturer 内部で管理。単発 OCR 失敗はフレームスキップ
+    /// (seq gap で検知可能)。3連続失敗で continuation.finish(throwing: .ocrFailed)。
+    ///
+    /// ライフサイクル: frames() は single-use。内部で SCStream を管理し、
+    /// ストリーム終了時（consumer cancel / stream finish）に onTermination で
+    /// SCStream.stopCapture() を自動呼び出しする。consumer が明示的に stop() を呼ぶ必要はない。
+    /// 2回目の呼び出しは既に finish 済みの空ストリームを返す。
+    ///
+    /// onTermination と actor: onTermination は @Sendable 同期クロージャのため
+    /// actor method を await できない。実装では Task { [weak self] in try? await self?.stream?.stopCapture() }
+    /// による fire-and-forget を採用する。プロセス終了直前のため完了保証は不要。
+    public func frames() -> AsyncThrowingStream<Frame, Error>
 }
 
 /// Discovery: enumerate available capture targets
@@ -168,7 +188,7 @@ public enum ScreenDiscovery {
     public static func windows() async throws -> [WindowInfo]
 }
 
-public struct DisplayInfo: Sendable {
+public struct DisplayInfo: Sendable, Equatable {
     public let id: CGDirectDisplayID
     public let width: Int
     public let height: Int
@@ -176,15 +196,15 @@ public struct DisplayInfo: Sendable {
     public let isMain: Bool
 }
 
-public struct WindowInfo: Sendable {
+public struct WindowInfo: Sendable, Equatable {
     public let id: CGWindowID
-    public let title: String
-    public let bundleID: String
+    public let title: String?       // SCWindow.title is String?; nil preserved as-is
+    public let bundleID: String?    // SCWindow.owningApplication?.bundleIdentifier; nil for system windows
     public let displayID: CGDirectDisplayID
     public let isOnScreen: Bool
 }
 
-public enum CaptureError: Error, Sendable {
+public enum CaptureError: Error, Sendable, Equatable, LocalizedError {
     case permissionDenied
     case displayNotFound
     case windowNotFound
@@ -193,14 +213,25 @@ public enum CaptureError: Error, Sendable {
     /// underlying の description を String で保持。
     /// Error 型は Sendable 準拠が保証されないため、actor 境界を越える安全性を優先。
     case streamFailed(description: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .permissionDenied: "Screen capture permission denied"
+        case .displayNotFound: "Display not found"
+        case .windowNotFound: "Window not found"
+        case .applicationNotFound: "Application not found or has no windows"
+        case .ocrFailed: "OCR processing failed"
+        case .streamFailed(let description): "Screen capture stream failed: \(description)"
+        }
+    }
 }
 
-public enum ScreenPermission {
+public enum ScreenPermission: Sendable {
     /// CGPreflightScreenCaptureAccess() のラッパー。
     /// true: Screen Recording 権限あり。false: 未許可または未確認。
     /// macOS の CGPreflight API は denied と notDetermined を区別しないため Bool で返す。
     /// CLI は false 時に CaptureError.permissionDenied を JSON 出力して exit(1)。
-    public static func isAuthorized() -> Bool
+    nonisolated public static func isAuthorized() -> Bool
 }
 ```
 
@@ -231,6 +262,11 @@ public struct FcapCommand: AsyncParsableCommand {
         guard every >= 1 else {
             throw ValidationError("--every must be at least 1 second")
         }
+        if let count {
+            guard count >= 1 else {
+                throw ValidationError("--count must be at least 1")
+            }
+        }
     }
 
     public func run() async throws {
@@ -238,13 +274,64 @@ public struct FcapCommand: AsyncParsableCommand {
         setlinebuf(stdout)
         signal(SIGPIPE, SIG_IGN)
 
-        // SIGINT/SIGTERM: graceful stop via task cancellation
-        let task = Task { try await captureLoop() }
-        for sig in [SIGINT, SIGTERM] {
-            signal(sig) { _ in task.cancel() }
+        // SIGINT/SIGTERM: DispatchSource + TaskGroup for graceful cancellation.
+        // C signal() cannot capture Swift objects (compile error).
+        // DispatchSource.makeSignalSource is async-signal-safe and integrates
+        // with structured concurrency via TaskGroup.
+        signal(SIGINT, SIG_IGN)
+        signal(SIGTERM, SIG_IGN)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { try await self.captureLoop() }
+            group.addTask { await self.awaitTerminationSignal() }
+            try await group.next()  // first to finish wins
+            group.cancelAll()
+        }
+    }
+
+    private func awaitTerminationSignal() async {
+        // Shared state: continuation + resumed flag accessible from both
+        // event handlers and onCancel. OSAllocatedUnfairLock guards against
+        // double-resume (simultaneous SIGINT+SIGTERM) and the race between
+        // onCancel firing before/after continuation is stored.
+        let src1 = DispatchSource.makeSignalSource(signal: SIGINT)
+        let src2 = DispatchSource.makeSignalSource(signal: SIGTERM)
+
+        typealias State = (continuation: CheckedContinuation<Void, Never>?, resumed: Bool)
+        let state = OSAllocatedUnfairLock(initialState: State(continuation: nil, resumed: false))
+
+        func finish() {
+            let cont: CheckedContinuation<Void, Never>? = state.withLock { s in
+                guard !s.resumed else { return nil }
+                s.resumed = true
+                let c = s.continuation
+                s.continuation = nil
+                return c
+            }
+            cont?.resume()
+            src1.cancel()
+            src2.cancel()
         }
 
-        try await task.value
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let shouldResumeImmediately = state.withLock { s -> Bool in
+                    if s.resumed { return true }  // onCancel already fired
+                    s.continuation = continuation
+                    return false
+                }
+                if shouldResumeImmediately {
+                    continuation.resume()
+                    return
+                }
+                src1.setEventHandler { finish() }
+                src2.setEventHandler { finish() }
+                src1.resume()
+                src2.resume()
+            }
+        } onCancel: {
+            finish()  // resume continuation + cancel sources
+        }
     }
 
     private func captureLoop() async throws {
@@ -287,11 +374,11 @@ public struct FcapCommand: AsyncParsableCommand {
             let capturer = try await ScreenCapturer(config: config)
 
             if let count {
-                for await frame in capturer.frames().prefix(count) {
+                for try await frame in capturer.frames().prefix(count) {
                     guard writeLine(NDJSONWriter.serialize(frame)) else { break }
                 }
             } else {
-                for await frame in capturer.frames() {
+                for try await frame in capturer.frames() {
                     guard writeLine(NDJSONWriter.serialize(frame)) else { break }
                 }
             }
@@ -316,10 +403,10 @@ public struct FcapCommand: AsyncParsableCommand {
 }
 ```
 
-- `validate()`: `--every >= 1` のバリデーション（ArgumentParser が exit code 2 で処理）
+- `validate()`: `--every >= 1`, `--count >= 1` のバリデーション（ArgumentParser が exit code 2 で処理）
 - `setlinebuf(stdout)`: パイプ接続時のフルバッファリングを行バッファリングに変更（リアルタイム配信保証）
 - `signal(SIGPIPE, SIG_IGN)`: 下流パイプ切断時のクラッシュを防止
-- SIGINT/SIGTERM ハンドラ: Task.cancel() によるキャプチャループの graceful stop
+- SIGINT/SIGTERM: `DispatchSource.makeSignalSource` + `TaskGroup` による graceful stop。C の `signal()` は Swift クロージャキャプチャ不可のため DispatchSource を使用
 - `writeLine()`: `ferror(stdout)` で EPIPE 検出 → broken pipe 時に即座に exit 0
 - `ScreenPermission.isAuthorized()`: TCC 権限の事前チェック（全 ScreenCaptureKit 操作の前に実行）
 - ArgumentParser → CaptureConfig への変換
@@ -355,6 +442,7 @@ enum NDJSONWriter {
 - `FrameMetadata.cursorPosition: CGPoint?` → `"cursor": [x, y]` 配列変換
 - optional フィールド（`windowID`, `windowTitle`, `bundleID`）の nil 時 key 省略
 - Discovery キーマッピング: `DisplayInfo.isMain` → `"main"`, `WindowInfo.isOnScreen` → `"onScreen"`（Swift は `is` prefix が慣例、JSON は compact key を採用）
+- Discovery optional フィールド: `WindowInfo.title`, `WindowInfo.bundleID` が nil の場合 key 省略
 - Discovery 結果の JSON シリアライズ
 - `CaptureError` → JSON エラー行 (`{"type":"error","code":"...","message":"..."}`) のシリアライズ
 - 任意 `Error` → `internal_error` JSON エラー行のシリアライズ
@@ -380,7 +468,7 @@ executable target の `@testable import` は SPM の制約上不安定なため�
 
 | Target | テスト対象 |
 |--------|----------|
-| `FastCapCoreTests` | Frame, CaptureConfig, TextElement, CaptureError, OCR pipeline (`recognizeText`) |
+| `FastCapCoreTests` | Frame, CaptureConfig, TextElement, CaptureError, OCREngine (`recognizeText`) |
 | `fcapLibTests` | NDJSONWriter (全出力パターン), エラー JSON 出力 |
 
 ## GateKeeper 統合パス
