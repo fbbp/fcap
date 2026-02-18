@@ -52,8 +52,9 @@ struct OCREngineTests {
         let results = try await OCREngine.recognizeText(in: image)
 
         #expect(!results.isEmpty)
-        // In top-left origin, text near the top should have small y values
-        let topElement = results[0]
+        // In top-left origin, text near the top should have small y values.
+        // Use min(by:) since Vision does not guarantee observation ordering.
+        let topElement = results.min(by: { $0.rect.origin.y < $1.rect.origin.y })!
         #expect(topElement.rect.origin.y < 0.3)
     }
 
@@ -69,7 +70,8 @@ struct OCREngineTests {
         let results = try await OCREngine.recognizeText(in: image)
 
         #expect(!results.isEmpty)
-        let rect = results[0].rect
+        // Single word image; use min(by:) to avoid relying on Vision ordering.
+        let rect = results.min(by: { $0.rect.origin.y < $1.rect.origin.y })!.rect
 
         // Expected normalized position: x ≈ 100/800 = 0.125, y ≈ 100/600 = 0.167
         // Tolerance ±0.15 for font rendering differences
