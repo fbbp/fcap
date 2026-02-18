@@ -128,8 +128,9 @@ public struct Frame: Sendable, Equatable {
 /// All fields are pixel-level / normalized values. Optional fields are nil when not applicable
 /// (e.g. windowID is nil in display/app capture mode). CLI layer omits nil keys from JSON output.
 /// All coordinates use top-left origin (x=0 left, y=0 top).
-/// Vision Framework returns bottom-left origin; OCREngine converts internally
-/// using observation.boundingBox.toImageCoordinates(imageSize, origin: .upperLeft) (macOS 15+).
+/// Vision Framework returns bottom-left origin normalized coordinates (0.0-1.0);
+/// OCREngine converts to top-left origin via manual y-flip:
+/// CGRect(x: box.origin.x, y: 1.0 - box.origin.y - box.height, width: box.width, height: box.height)
 public struct FrameMetadata: Sendable, Equatable {
     public let width: Int               // Pixel dimensions of captured buffer
     public let height: Int              // Pixel dimensions of captured buffer
@@ -151,8 +152,8 @@ public struct TextElement: Sendable, Equatable {
 /// Testable with synthetic CGImage on headless CI (no display/TCC needed).
 public enum OCREngine {
     /// Perform OCR on a CGImage and return recognized text elements.
-    /// Coordinates are converted to top-left origin using
-    /// observation.boundingBox.toImageCoordinates(imageSize, origin: .upperLeft) (macOS 15+).
+    /// Coordinates are normalized (0.0-1.0) and converted to top-left origin via manual y-flip:
+    /// CGRect(x: box.origin.x, y: 1.0 - box.origin.y - box.height, width: box.width, height: box.height)
     public static func recognizeText(in image: CGImage) async throws -> [TextElement]
 }
 

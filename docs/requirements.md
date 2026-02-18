@@ -100,7 +100,7 @@ The output JSON strictly follows this structure:
 * `cursor` uses normalized coordinates consistent with `content[].rect`.
 * `confidence` is a Float value (0.0–1.0) from Vision Framework, output as-is without rounding. Typical precision is 2–6 decimal places depending on the recognition result.
 * When no text is detected in a frame (e.g., blank screen), `content` is an empty array: `"content": []`. The key is always present.
-* Coordinate origin: **top-left** (x=0 left edge, y=0 top edge). Vision Framework returns bottom-left origin; FastCapCore converts to top-left before exposing via `Frame`. On macOS 15+, use `observation.boundingBox.toImageCoordinates(imageSize, origin: .upperLeft)`.
+* Coordinate origin: **top-left** (x=0 left edge, y=0 top edge). Vision Framework returns bottom-left origin normalized coordinates (0.0-1.0); FastCapCore converts to top-left before exposing via `Frame` using manual y-flip: `CGRect(x: box.origin.x, y: 1.0 - box.origin.y - box.height, width: box.width, height: box.height)`.
 * Optional fields (`windowID`, `windowTitle`, `bundleID`) are omitted (key absent) when not applicable.
 
 ### Discovery Output Schema
