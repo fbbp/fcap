@@ -450,10 +450,10 @@ PR-4 Session 2 で `CMTime(seconds: config.frameInterval, preferredTimescale: 10
 
 Spec §3.1 は `CGWindowListCopyWindowInfo` でターミナルウィンドウを特定する手順を記述しているが、実装では `SCShareableContent.content.windows` を使用。理由: init で既に取得済みの `SCShareableContent` を再利用でき、追加 API 呼び出しが不要。結果は同等（SCShareableContent は CGWindowList のスーパーセット）。
 
-### PROC_PIDPATHINFO_MAXSIZE unavailable in Swift (macOS 26 SDK)
+### PROC_PIDPATHINFO_MAXSIZE unavailable in Swift
 
 `PROC_PIDPATHINFO_MAXSIZE` は C マクロのため Swift から直接参照不可。`4 * MAXPATHLEN` (= 4096) をリテラルで使用。`MAXPATHLEN` は Swift の Darwin モジュールで利用可能。
 
-### SCContentFilter API change (macOS 26 SDK)
+### SCContentFilter API change (Xcode 26 beta SDK)
 
-macOS 26 SDK で `SCContentFilter(display:includingApplications:exceptingWindows:)` の `includingApplications:` パラメータが `including:` にリネームされた。
+Xcode 26 beta SDK で `SCContentFilter(display:includingApplications:exceptingWindows:)` の `includingApplications:` パラメータが `including:` にリネームされた。旧 SDK でビルドする場合は `includingApplications:` に戻す必要がある。

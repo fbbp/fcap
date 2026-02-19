@@ -194,7 +194,7 @@ public actor ScreenCapturer {
 
         let displays = content.displays
 
-        // [W-3] Compute exclusion data for display modes only
+        // [W-3] Compute exclusion data (used only for display modes)
         let terminalBundleIDs: Set<String> = config.autoExcludeTerminal
             ? TerminalExclusion.detectTerminalBundleIDs()
             : []
@@ -236,14 +236,17 @@ public actor ScreenCapturer {
             let containingDisplayID = ScreenDiscovery.resolveDisplayID(
                 for: targetWindow, displays: displays
             )
-            let windowDisplayScale = Double(CGDisplayPixelsWide(containingDisplayID)) / Double(
-                displays.first(where: { $0.displayID == containingDisplayID })?.width
-                    ?? CGDisplayPixelsWide(containingDisplayID)
-            )
+            guard let containingDisplay = displays.first(where: {
+                $0.displayID == containingDisplayID
+            }) else {
+                throw CaptureError.displayNotFound(id: containingDisplayID)
+            }
+            let windowDisplayScale = Double(CGDisplayPixelsWide(containingDisplayID))
+                / Double(containingDisplay.width)
             resolved = ResolvedCapture(
                 contentFilter: SCContentFilter(desktopIndependentWindow: targetWindow),
-                streamWidth: Int(targetWindow.frame.width * windowDisplayScale),
-                streamHeight: Int(targetWindow.frame.height * windowDisplayScale),
+                streamWidth: Int((targetWindow.frame.width * windowDisplayScale).rounded()),
+                streamHeight: Int((targetWindow.frame.height * windowDisplayScale).rounded()),
                 displayScale: windowDisplayScale,
                 // [C-1] normalizationBounds = targetWindow.frame (NOT display frame)
                 normalizationBounds: targetWindow.frame,

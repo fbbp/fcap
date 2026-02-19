@@ -114,4 +114,26 @@ struct LocalCaptureTests {
             #expect(frame.metadata.windowID == target.id)
         }
     }
+
+    @Test(
+        "Application mode: captures Finder with bundleID metadata",
+        .enabled(if: ProcessInfo.processInfo.environment["FCAP_TCC_TESTS"] != nil)
+    )
+    func applicationModeCapture() async throws {
+        // Finder is always running on macOS
+        let finderBundleID = "com.apple.finder"
+        let config = CaptureConfig(
+            source: .application(bundleID: finderBundleID),
+            frameInterval: 1.0,
+            autoExcludeTerminal: false
+        )
+        let capturer = try await ScreenCapturer(config: config)
+        for try await frame in await capturer.frames().prefix(1) {
+            #expect(frame.metadata.width > 0)
+            #expect(frame.metadata.height > 0)
+            #expect(frame.metadata.bundleID == finderBundleID)
+            // Application mode: windowID is nil, bundleID is set
+            #expect(frame.metadata.windowID == nil)
+        }
+    }
 }
