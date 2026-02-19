@@ -185,6 +185,13 @@ public actor ScreenCapturer {
         self.displayBounds = display.frame
     }
 
+    /// W-1: Cleanup actor-isolated state from onTermination handler.
+    private func markConsumed() {
+        state = .consumed
+        scStream = nil
+        streamOutput = nil
+    }
+
     public func frames() -> AsyncThrowingStream<Frame, Error> {
         // W15: Only allow single use; return empty stream if not idle
         guard case .idle = state else {
@@ -238,6 +245,15 @@ public actor ScreenCapturer {
         // C6: Wrap SCStream for @Sendable closure / Task capture (non-Sendable)
         let streamBox = UncheckedSendableBox(value: scStream)
 
+        // W-3: Set base cleanup handler before returning frameStream.
+        // If consumer cancels before the inner Task runs, this ensures
+        // rawStream termination and SCStream stop. innerTask doesn't exist
+        // yet, but rawContinuation.finish() will naturally unblock it if created later.
+        frameContinuation.onTermination = { @Sendable _ in
+            rawContinuation.finish()
+            Task { try? await streamBox.value.stopCapture() }
+        }
+
         // Start capture and inner pipeline in a Task
         // (frames() is synchronous from caller's perspective)
         Task { [streamBox] in
@@ -290,11 +306,12 @@ public actor ScreenCapturer {
                 }
             }
 
-            // C4, R3: onTermination captures rawContinuation as local variable
-            frameContinuation.onTermination = { @Sendable _ in
+            // C4, R3, W-1, W-3: Full cleanup handler with innerTask + actor state
+            frameContinuation.onTermination = { @Sendable [weak self] _ in
                 rawContinuation.finish()
                 innerTask.cancel()
                 Task { try? await streamBox.value.stopCapture() }
+                Task { await self?.markConsumed() }
             }
         }
 

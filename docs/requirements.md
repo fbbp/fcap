@@ -44,7 +44,7 @@
    * Note: Cursor overlay in pixel data means Vision OCR may occasionally misrecognize cursor shapes as text characters. This is a known trade-off. Consumers can cross-reference `meta.cursor` position with `content[].rect` to filter suspicious results near the cursor if needed.
 * Filters:
    * Self-Exclusion (`autoExcludeTerminal`, default: on): Exclude the terminal hosting `fcap` from capture to prevent recursive visual feedback.
-     * Mechanism: Resolve the parent process (PPID) to obtain the terminal's PID, then find its window IDs via `CGWindowListCopyWindowInfo`. Pass these to `SCContentFilter`'s `exceptingWindows:` parameter.
+     * Mechanism: (1) `$TERM_PROGRAM` environment variable for O(1) terminal identification (Terminal.app → `Apple_Terminal`, iTerm2 → `iTerm.app`, etc.). (2) Fallback: `sysctl(KERN_PROC)` + `proc_pidpath` process tree walk to find the nearest `.app` ancestor. (3) `CGWindowListCopyWindowInfo` to resolve ancestor PID → window IDs. Pass these to `SCContentFilter`'s `exceptingWindows:` parameter.
      * Limitation: Works only when `fcap` is launched from a recognized terminal (Terminal.app, iTerm2, etc.). If the parent process is not a windowed application (e.g., launched from `ssh`, `launchd`, or a script), self-exclusion is silently skipped.
 
 ### 3.2 Processing Pipeline

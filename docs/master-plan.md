@@ -21,10 +21,7 @@ PR-2 (OCR)  PR-3 (NDJSONWriter)  ← 並行可能
   │ #14-16   │ #17-20
   ├──────────┘
   ▼
-PR-4a (ScreenDiscovery) #27
-  │
-  ▼
-PR-4b (ScreenCapturer) #21-26
+PR-4 (ScreenDiscovery + ScreenCapturer) #21-27  ← 2 sessions, 1 PR
   │
   ▼
 PR-5 (CLI integration) #29-33
@@ -123,46 +120,35 @@ Frame/Discovery/Error のシリアライズ。PR-2 と並行可能。
 
 ---
 
-### PR-4a: ScreenDiscovery
+### PR-4: ScreenDiscovery + ScreenCapturer
 
-ディスプレイ/ウィンドウ列挙。CI テスト不可。
+Discovery（ディスプレイ/ウィンドウ列挙）+ Capturer（画面キャプチャ → OCR → Frame ストリーム）。
+全て CI テスト不可（TCC + 実ディスプレイ必要）。2 セッションに分けて 1 PR に積む。
 
-- **Branch**: `feat/screen-discovery`
-- **Issues**: Closes #27
+- **Branch**: `feat/screen-capture`
+- **Issues**: Closes #21, #22, #23, #24, #25, #26, #27
 - **Depends on**: PR-2, PR-3
 - **Scope**:
   - `ScreenDiscovery` — enum, `displays() async throws -> [DisplayInfo]`, `windows() async throws -> [WindowInfo]`
-  - SCShareableContent enumeration → DisplayInfo/WindowInfo マッピング
-- **Design notes**:
-  - CI テスト不可 (TCC + 実ディスプレイ必要)
-  - SCShareableContent 取得失敗 → CaptureError.permissionDenied
-  - WindowInfo.title: SCWindow.title (String?), bundleID: owningApplication?.bundleIdentifier (String?)
-- **Acceptance**: ローカルで display/window リスト取得確認
-
----
-
-### PR-4b: ScreenCapturer
-
-画面キャプチャ → OCR → Frame ストリーム。CI テスト不可。
-
-- **Branch**: `feat/screen-capturer`
-- **Issues**: Closes #21, #22, #23, #24, #25, #26
-- **Depends on**: PR-4a
-- **Scope**:
   - `ScreenCapturer` — actor
-    - `init(config:) async throws` — SCShareableContent → SCContentFilter → SCStream
+    - `init(config:) async throws` — SCShareableContent → SCContentFilter → SCStreamConfiguration (SCStream は frames() で生成)
     - `frames() -> AsyncThrowingStream<Frame, Error>` — single-use, .bufferingNewest(1)
   - SCContentFilter construction: 4 パターン (primaryDisplay/display/window/application)
-  - autoExcludeTerminal: PPID → terminal window IDs → exceptingWindows
+  - autoExcludeTerminal: `$TERM_PROGRAM` + process tree walk → terminal window IDs → exceptingWindows
   - OCR failure: 単発 → skip (seq gap), 3 連続 → finish(throwing: .ocrFailed)
 - **Design notes**:
-  - **AsyncThrowingStream** (not AsyncStream) — エラー伝搬可能
-  - **onTermination** で SCStream.stopCapture() 自動呼び出し — stop() 削除
+  - ScreenDiscovery: SCShareableContent enumeration → DisplayInfo/WindowInfo マッピング
+  - ScreenDiscovery: SCShareableContent 取得失敗 → CaptureError.permissionDenied
+  - ScreenCapturer: **AsyncThrowingStream** (not AsyncStream) — エラー伝搬可能
+  - ScreenCapturer: **onTermination** で SCStream.stopCapture() 自動呼び出し — stop() 削除
   - onTermination は @Sendable 同期クロージャ → `Task { [weak self] in try? await self?.stream?.stopCapture() }` (fire-and-forget)
   - OCR failure counter は ScreenCapturer 内部管理
   - seq 番号: OCR 前に採番。スキップ時もインクリメント済み → 消費者がギャップ検知
   - .application の display 解決: frontmost window → 所属 display 特定
-- **Acceptance**: ローカルで Frame 生成確認、メモリ膨張なし、autoExcludeTerminal 動作
+- **Session plan**:
+  - Session 1: ScreenDiscovery + ScreenCapturer core (primaryDisplay + display, 基本パイプライン) → 手動検証
+  - Session 2: 残り CaptureSource (window/application) + autoExcludeTerminal + OCR failure counter → 手動検証 → PR 作成
+- **Acceptance**: ローカルで display/window リスト取得、Frame 生成確認、メモリ膨張なし、autoExcludeTerminal 動作
 
 ---
 
@@ -172,7 +158,7 @@ Frame/Discovery/Error のシリアライズ。PR-2 と並行可能。
 
 - **Branch**: `feat/cli-integration`
 - **Issues**: Closes #29, #30, #31, #32, #33
-- **Depends on**: PR-4b
+- **Depends on**: PR-4
 - **Scope**:
   - `FcapCommand: AsyncParsableCommand` — flags, validate(), run()
   - `ListTarget` enum (displays/windows)
@@ -245,12 +231,12 @@ Core (PR-0〜7) 完了後に着手。外部セットアップ (Developer ID 証�
 |----|--------|-------------|
 | C1 | recognizeText → OCREngine enum static method | PR-2 |
 | C2 | signal handler → DispatchSource + TaskGroup | PR-5 |
-| C3 | stop() 削除 → frames() onTermination 自動管理 | PR-4b |
+| C3 | stop() 削除 → frames() onTermination 自動管理 | PR-4 |
 | W1 | 全 value types に Equatable 追加 | PR-1 |
 | W2 | CaptureError に LocalizedError 追加 | PR-1 |
 | W3 | WindowInfo.title/bundleID → String? | PR-1, PR-3 |
 | W6 | --count >= 1 validation 追加 | PR-5 |
-| R2-W6 | AsyncStream → AsyncThrowingStream | PR-4b |
-| R2-W5 | OCR failure counter 所在を明記 | PR-4b |
+| R2-W6 | AsyncStream → AsyncThrowingStream | PR-4 |
+| R2-W5 | OCR failure counter 所在を明記 | PR-4 |
 | R2-W1 | awaitTerminationSignal double-resume 防止 | PR-5 |
 | R3 | continuation leak 防止 (shared State tuple) | PR-5 |
