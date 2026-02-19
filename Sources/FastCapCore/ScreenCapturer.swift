@@ -249,9 +249,10 @@ public actor ScreenCapturer {
         // If consumer cancels before the inner Task runs, this ensures
         // rawStream termination and SCStream stop. innerTask doesn't exist
         // yet, but rawContinuation.finish() will naturally unblock it if created later.
-        frameContinuation.onTermination = { @Sendable _ in
+        frameContinuation.onTermination = { @Sendable [weak self] _ in
             rawContinuation.finish()
             Task { try? await streamBox.value.stopCapture() }
+            Task { await self?.markConsumed() }
         }
 
         // Start capture and inner pipeline in a Task
