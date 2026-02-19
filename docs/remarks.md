@@ -438,13 +438,22 @@ PR-2 の OCREngine テストでは日本語テキスト認識テストを含め�
 
 将来対応: 日本語テストは Phase 2 以降、ロケール制御付きテスト基盤が整った時点で追加。
 
-### W-4: Int64(exactly:) assertion location (deferred)
+### W-4: Int64(exactly:) → CMTime(seconds:preferredTimescale:) (resolved)
 
-PR-4 Session 1 review identified that `ScreenCapturer.init` uses `Int64(exactly: config.frameInterval)!` which crashes on non-integer TimeInterval values. The assertion is intentional (A1: silent rounding rejected) but located deep in the pipeline rather than at the API boundary (`CaptureConfig.init`).
+PR-4 Session 2 で `CMTime(seconds: config.frameInterval, preferredTimescale: 1000)` に変更。sub-second interval (e.g. 0.5s) でクラッシュしなくなった。`preferredTimescale: 1000` はミリ秒精度を提供し、Phase 2 GateKeeper の sub-second 要件にも対応可能。
 
-Deferred to Session 2 because:
-1. Modifying `CaptureConfig.swift` is out of PR-4 Session 1 scope (existing file)
-2. Phase 2 GateKeeper may require sub-second intervals, making integer-only constraint premature
-3. CLI `--every` flag (Int) already prevents invalid values in Phase 1
+### Window mode cursor normalization staleness (known limitation)
 
-Tracked in issue #49.
+`.window(id:)` モードでは `normalizationBounds = targetWindow.frame` を init 時にスナップショットする。キャプチャ開始後にウィンドウを移動・リサイズした場合、カーソル正規化座標がズレる。Phase 1 では許容。
+
+### TerminalExclusion: content.windows vs CGWindowListCopyWindowInfo (N-4)
+
+Spec §3.1 は `CGWindowListCopyWindowInfo` でターミナルウィンドウを特定する手順を記述しているが、実装では `SCShareableContent.content.windows` を使用。理由: init で既に取得済みの `SCShareableContent` を再利用でき、追加 API 呼び出しが不要。結果は同等（SCShareableContent は CGWindowList のスーパーセット）。
+
+### PROC_PIDPATHINFO_MAXSIZE unavailable in Swift (macOS 26 SDK)
+
+`PROC_PIDPATHINFO_MAXSIZE` は C マクロのため Swift から直接参照不可。`4 * MAXPATHLEN` (= 4096) をリテラルで使用。`MAXPATHLEN` は Swift の Darwin モジュールで利用可能。
+
+### SCContentFilter API change (macOS 26 SDK)
+
+macOS 26 SDK で `SCContentFilter(display:includingApplications:exceptingWindows:)` の `includingApplications:` パラメータが `including:` にリネームされた。
