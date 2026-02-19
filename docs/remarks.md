@@ -437,3 +437,14 @@ PR-2 の OCREngine テストでは日本語テキスト認識テストを含め�
 - `recognitionLanguages` 未指定でデフォルト `["en"]` を使用中。日本語対応時に `["ja", "en"]` へ変更予定
 
 将来対応: 日本語テストは Phase 2 以降、ロケール制御付きテスト基盤が整った時点で追加。
+
+### W-4: Int64(exactly:) assertion location (deferred)
+
+PR-4 Session 1 review identified that `ScreenCapturer.init` uses `Int64(exactly: config.frameInterval)!` which crashes on non-integer TimeInterval values. The assertion is intentional (A1: silent rounding rejected) but located deep in the pipeline rather than at the API boundary (`CaptureConfig.init`).
+
+Deferred to Session 2 because:
+1. Modifying `CaptureConfig.swift` is out of PR-4 Session 1 scope (existing file)
+2. Phase 2 GateKeeper may require sub-second intervals, making integer-only constraint premature
+3. CLI `--every` flag (Int) already prevents invalid values in Phase 1
+
+Tracked in issue #49.
