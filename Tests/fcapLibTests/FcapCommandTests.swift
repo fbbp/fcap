@@ -43,6 +43,11 @@ final class FcapCommandParseTests: XCTestCase {
         XCTAssertEqual(cmd.app, "com.x")
         XCTAssertEqual(cmd.window, 123)
     }
+
+    func testDisplayOption() throws {
+        let cmd = try FcapCommand.parse(["--display", "42"])
+        XCTAssertEqual(cmd.display, 42)
+    }
 }
 
 // MARK: - Cycle 3: validate --every < 1
@@ -54,7 +59,7 @@ final class FcapCommandValidateTests: XCTestCase {
             try cmd.validate()
             XCTFail("Expected validation error for --every 0")
         } catch {
-            // Expected
+            // ArgumentParser wraps ValidationError in CommandError
         }
     }
 
@@ -65,7 +70,7 @@ final class FcapCommandValidateTests: XCTestCase {
             try cmd.validate()
             XCTFail("Expected validation error for --count 0")
         } catch {
-            // Expected
+            // ArgumentParser wraps ValidationError in CommandError
         }
     }
 }
