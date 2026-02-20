@@ -16,11 +16,50 @@ struct CapturedImage: @unchecked Sendable {
     let height: Int
     let scaleFactor: Double
     let cursorPosition: CGPoint?
+    let windowID: CGWindowID?
+    let windowTitle: String?
+    let bundleID: String?
 }
 
 /// Wraps a non-Sendable value for use in @Sendable closures.
 /// Safety: SCStream is an Objective-C framework type with thread-safe stopCapture().
 private struct UncheckedSendableBox<T>: @unchecked Sendable { let value: T }
+
+// MARK: - ResolvedCapture
+
+private struct ResolvedCapture {
+    let contentFilter: SCContentFilter
+    let streamWidth: Int
+    let streamHeight: Int
+    let displayScale: Double
+    let normalizationBounds: CGRect
+    let windowID: CGWindowID?
+    let windowTitle: String?
+    let bundleID: String?
+
+    /// DRY helper for .primaryDisplay and .display(id:) modes.
+    static func from(
+        display: SCDisplay,
+        excludingApplications: [SCRunningApplication] = [],
+        exceptingWindows: [SCWindow] = []
+    ) -> ResolvedCapture {
+        let displayID = display.displayID
+        return ResolvedCapture(
+            contentFilter: SCContentFilter(
+                display: display,
+                excludingApplications: excludingApplications,
+                exceptingWindows: exceptingWindows
+            ),
+            streamWidth: CGDisplayPixelsWide(displayID),
+            streamHeight: CGDisplayPixelsHigh(displayID),
+            displayScale: Double(CGDisplayPixelsWide(displayID)) / Double(display.width),
+            normalizationBounds: display.frame,
+            windowID: nil,
+            windowTitle: nil,
+            bundleID: nil
+        )
+    }
+}
 
 // MARK: - StreamOutput (delegate — fleshed out in Step 3)
 
@@ -30,19 +69,28 @@ final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     private static let logger = Logger(subsystem: "com.fcap", category: "StreamOutput")
     private let continuation: AsyncThrowingStream<CapturedImage, Error>.Continuation
     private let ciContext: CIContext
-    private let displayBounds: CGRect
+    private let normalizationBounds: CGRect
     private let scaleFactor: Double
+    private let windowID: CGWindowID?
+    private let windowTitle: String?
+    private let bundleID: String?
     private var seq: Int = 0
 
     init(
         continuation: AsyncThrowingStream<CapturedImage, Error>.Continuation,
-        displayBounds: CGRect,
-        scaleFactor: Double
+        normalizationBounds: CGRect,
+        scaleFactor: Double,
+        windowID: CGWindowID? = nil,
+        windowTitle: String? = nil,
+        bundleID: String? = nil
     ) {
         self.continuation = continuation
         self.ciContext = CIContext(options: [.cacheIntermediates: false])
-        self.displayBounds = displayBounds
+        self.normalizationBounds = normalizationBounds
         self.scaleFactor = scaleFactor
+        self.windowID = windowID
+        self.windowTitle = windowTitle
+        self.bundleID = bundleID
     }
 
     func stream(
@@ -79,15 +127,15 @@ final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
 
         seq += 1
 
-        // C3, W11r3: Cursor normalization with displayBounds zero-size guard
+        // C3, W11r3: Cursor normalization with normalizationBounds zero-size guard
         var cursorPosition: CGPoint?
         if let event = CGEvent(source: nil),
-           displayBounds.width > 0, displayBounds.height > 0 {
+           normalizationBounds.width > 0, normalizationBounds.height > 0 {
             let cursor = event.location
             let nx = max(0, min(1,
-                (cursor.x - displayBounds.origin.x) / displayBounds.width))
+                (cursor.x - normalizationBounds.origin.x) / normalizationBounds.width))
             let ny = max(0, min(1,
-                (cursor.y - displayBounds.origin.y) / displayBounds.height))
+                (cursor.y - normalizationBounds.origin.y) / normalizationBounds.height))
             cursorPosition = CGPoint(x: nx, y: ny)
         }
 
@@ -98,7 +146,10 @@ final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
             width: cgImage.width,
             height: cgImage.height,
             scaleFactor: scaleFactor,
-            cursorPosition: cursorPosition
+            cursorPosition: cursorPosition,
+            windowID: windowID,
+            windowTitle: windowTitle,
+            bundleID: bundleID
         )
         continuation.yield(captured)
     }
@@ -124,7 +175,10 @@ public actor ScreenCapturer {
     private var streamOutput: StreamOutput?
     private var state: StreamState = .idle
     private let displayScale: Double
-    private let displayBounds: CGRect
+    private let normalizationBounds: CGRect
+    private let captureWindowID: CGWindowID?
+    private let captureWindowTitle: String?
+    private let captureBundleID: String?
     private let contentFilter: SCContentFilter
     private let streamConfig: SCStreamConfiguration
 
@@ -140,49 +194,119 @@ public actor ScreenCapturer {
 
         let displays = content.displays
 
-        let display: SCDisplay
+        // [W-3] Compute exclusion data (used only for display modes)
+        let terminalBundleIDs: Set<String> = config.autoExcludeTerminal
+            ? TerminalExclusion.detectTerminalBundleIDs()
+            : []
+        let excludedWindows = TerminalExclusion.windowsToExclude(
+            terminalBundleIDs: terminalBundleIDs, from: content.windows
+        )
+        let excludedApps = TerminalExclusion.applicationsToExclude(
+            bundleIDs: config.excludeBundleIDs, from: content.applications
+        )
+
+        let resolved: ResolvedCapture
+
         switch config.source {
         case .primaryDisplay:
             guard let main = displays.first(where: { CGDisplayIsMain($0.displayID) != 0 }) else {
                 throw CaptureError.displayNotFound(id: CGMainDisplayID())
             }
-            display = main
+            resolved = ResolvedCapture.from(
+                display: main,
+                excludingApplications: excludedApps,
+                exceptingWindows: excludedWindows
+            )
+
         case .display(let id):
             guard let found = displays.first(where: { $0.displayID == id }) else {
                 throw CaptureError.displayNotFound(id: id)
             }
-            display = found
+            resolved = ResolvedCapture.from(
+                display: found,
+                excludingApplications: excludedApps,
+                exceptingWindows: excludedWindows
+            )
+
         case .window(let id):
-            throw CaptureError.windowNotFound(id: id)
+            guard let targetWindow = content.windows.first(where: { $0.windowID == id }) else {
+                throw CaptureError.windowNotFound(id: id)
+            }
+            // [W-1] Derive displayScale from containing display
+            let containingDisplayID = ScreenDiscovery.resolveDisplayID(
+                for: targetWindow, displays: displays
+            )
+            guard let containingDisplay = displays.first(where: {
+                $0.displayID == containingDisplayID
+            }) else {
+                throw CaptureError.displayNotFound(id: containingDisplayID)
+            }
+            let windowDisplayScale = Double(CGDisplayPixelsWide(containingDisplayID))
+                / Double(containingDisplay.width)
+            resolved = ResolvedCapture(
+                contentFilter: SCContentFilter(desktopIndependentWindow: targetWindow),
+                streamWidth: Int((targetWindow.frame.width * windowDisplayScale).rounded()),
+                streamHeight: Int((targetWindow.frame.height * windowDisplayScale).rounded()),
+                displayScale: windowDisplayScale,
+                // [C-1] normalizationBounds = targetWindow.frame (NOT display frame)
+                normalizationBounds: targetWindow.frame,
+                windowID: targetWindow.windowID,
+                windowTitle: targetWindow.title,
+                bundleID: targetWindow.owningApplication?.bundleIdentifier
+            )
+
         case .application(let bundleID):
-            throw CaptureError.applicationNotFound(bundleID: bundleID)
+            guard let app = content.applications.first(where: {
+                $0.bundleIdentifier == bundleID
+            }) else {
+                throw CaptureError.applicationNotFound(bundleID: bundleID)
+            }
+            let appWindows = content.windows.filter {
+                $0.owningApplication?.bundleIdentifier == bundleID
+            }
+            guard !appWindows.isEmpty else {
+                throw CaptureError.applicationNotFound(bundleID: bundleID)
+            }
+            // [C-2] Resolve display: prefer on-screen windows
+            let referenceWindow = appWindows.first(where: { $0.isOnScreen }) ?? appWindows[0]
+            let displayID = ScreenDiscovery.resolveDisplayID(
+                for: referenceWindow, displays: displays
+            )
+            guard let display = displays.first(where: { $0.displayID == displayID }) else {
+                throw CaptureError.displayNotFound(id: displayID)
+            }
+            // [W-3] No terminal exclusion for .application mode
+            resolved = ResolvedCapture(
+                contentFilter: SCContentFilter(
+                    display: display,
+                    including: [app],
+                    exceptingWindows: []
+                ),
+                streamWidth: CGDisplayPixelsWide(displayID),
+                streamHeight: CGDisplayPixelsHigh(displayID),
+                displayScale: Double(CGDisplayPixelsWide(displayID)) / Double(display.width),
+                normalizationBounds: display.frame,
+                windowID: nil,
+                windowTitle: nil,
+                bundleID: bundleID
+            )
         }
 
-        let displayID = display.displayID
+        // Common setup from resolved
+        self.contentFilter = resolved.contentFilter
+        self.normalizationBounds = resolved.normalizationBounds
+        self.displayScale = resolved.displayScale
+        self.captureWindowID = resolved.windowID
+        self.captureWindowTitle = resolved.windowTitle
+        self.captureBundleID = resolved.bundleID
 
-        // Build content filter
-        self.contentFilter = SCContentFilter(
-            display: display,
-            excludingApplications: [],
-            exceptingWindows: []
-        )
-
-        // Build stream configuration
         let cfg = SCStreamConfiguration()
-        cfg.minimumFrameInterval = CMTime(
-            value: Int64(exactly: config.frameInterval)!,
-            timescale: 1
-        )
-        // V2: capturesCursor does not exist on macOS 15 SDK; showsCursor only
+        cfg.minimumFrameInterval = CMTime(seconds: config.frameInterval, preferredTimescale: 1000)
         cfg.showsCursor = true
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
-        cfg.width = CGDisplayPixelsWide(displayID)
-        cfg.height = CGDisplayPixelsHigh(displayID)
+        cfg.width = resolved.streamWidth
+        cfg.height = resolved.streamHeight
         self.streamConfig = cfg
-
-        // Store display metadata
-        self.displayScale = Double(CGDisplayPixelsWide(displayID)) / Double(display.width)
-        self.displayBounds = display.frame
     }
 
     /// W-1: Cleanup actor-isolated state from onTermination handler.
@@ -207,8 +331,11 @@ public actor ScreenCapturer {
         // Create StreamOutput delegate
         let streamOutput = StreamOutput(
             continuation: rawContinuation,
-            displayBounds: displayBounds,
-            scaleFactor: displayScale
+            normalizationBounds: normalizationBounds,
+            scaleFactor: displayScale,
+            windowID: captureWindowID,
+            windowTitle: captureWindowTitle,
+            bundleID: captureBundleID
         )
         self.streamOutput = streamOutput
 
@@ -249,6 +376,9 @@ public actor ScreenCapturer {
         // If consumer cancels before the inner Task runs, this ensures
         // rawStream termination and SCStream stop. innerTask doesn't exist
         // yet, but rawContinuation.finish() will naturally unblock it if created later.
+        // INVARIANT: All operations in onTermination handlers MUST be idempotent.
+        // Both base (here) and full (after innerTask creation) handlers may fire
+        // if stream terminates between assignments.
         frameContinuation.onTermination = { @Sendable [weak self] _ in
             rawContinuation.finish()
             Task { try? await streamBox.value.stopCapture() }
@@ -277,6 +407,9 @@ public actor ScreenCapturer {
             // R2: Task.detached — run on cooperative pool, not actor executor
             // V4: All captured values are Sendable
             let innerTask = Task.detached {
+                // [C-3] OCR failure counter: 3 consecutive failures → terminate
+                var consecutiveOCRFailures = 0
+
                 do {
                     for try await captured in rawStream {
                         // W12r3: Check cancellation
@@ -284,21 +417,36 @@ public actor ScreenCapturer {
                             frameContinuation.finish()
                             return
                         }
-                        let text = try? await OCREngine.recognizeText(
-                            in: captured.image)
-                        guard let text else { continue }
-                        let frame = Frame(
-                            timestamp: captured.timestamp,
-                            sequenceNumber: captured.sequenceNumber,
-                            metadata: FrameMetadata(
-                                width: captured.width,
-                                height: captured.height,
-                                scale: captured.scaleFactor,
-                                cursorPosition: captured.cursorPosition
-                            ),
-                            textContent: text
-                        )
-                        frameContinuation.yield(frame)
+
+                        do {
+                            let text = try await OCREngine.recognizeText(
+                                in: captured.image)
+                            consecutiveOCRFailures = 0
+                            // text may be [] for blank screens — valid, emit frame
+                            let frame = Frame(
+                                timestamp: captured.timestamp,
+                                sequenceNumber: captured.sequenceNumber,
+                                metadata: FrameMetadata(
+                                    width: captured.width,
+                                    height: captured.height,
+                                    scale: captured.scaleFactor,
+                                    windowID: captured.windowID,
+                                    windowTitle: captured.windowTitle,
+                                    bundleID: captured.bundleID,
+                                    cursorPosition: captured.cursorPosition
+                                ),
+                                textContent: text
+                            )
+                            frameContinuation.yield(frame)
+                        } catch {
+                            consecutiveOCRFailures += 1
+                            if consecutiveOCRFailures >= 3 {
+                                frameContinuation.finish(
+                                    throwing: CaptureError.ocrFailed)
+                                return
+                            }
+                            continue  // skip frame, seq gap signals consumer
+                        }
                     }
                     frameContinuation.finish()
                 } catch {

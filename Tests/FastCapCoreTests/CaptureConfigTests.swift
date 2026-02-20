@@ -85,4 +85,12 @@ struct CaptureConfigTests {
         #expect(CaptureSource.primaryDisplay != .display(id: 1))
         #expect(CaptureSource.window(id: 1) != .display(id: 1))
     }
+
+    // MARK: - Sub-second frameInterval
+
+    @Test("Sub-second frameInterval does not crash")
+    func subSecondInterval() {
+        let config = CaptureConfig(frameInterval: 0.5)
+        #expect(config.frameInterval == 0.5)
+    }
 }
