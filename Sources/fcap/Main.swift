@@ -1,3 +1,0 @@
-import fcapLib
-
-FcapCommand.main()
