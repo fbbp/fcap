@@ -54,23 +54,13 @@ final class FcapCommandParseTests: XCTestCase {
 
 final class FcapCommandValidateTests: XCTestCase {
     func testEveryZeroThrows() {
-        do {
-            var cmd = try FcapCommand.parse(["--every", "0"])
-            try cmd.validate()
-            XCTFail("Expected validation error for --every 0")
-        } catch {
-            // ArgumentParser wraps ValidationError in CommandError
-        }
+        // parse() calls validate() internally — the whole pipeline should throw
+        XCTAssertThrowsError(try FcapCommand.parse(["--every", "0"]))
     }
 
     // Cycle 4: validate --count < 1
     func testCountZeroThrows() {
-        do {
-            var cmd = try FcapCommand.parse(["-n", "0"])
-            try cmd.validate()
-            XCTFail("Expected validation error for --count 0")
-        } catch {
-            // ArgumentParser wraps ValidationError in CommandError
-        }
+        // parse() calls validate() internally — the whole pipeline should throw
+        XCTAssertThrowsError(try FcapCommand.parse(["-n", "0"]))
     }
 }

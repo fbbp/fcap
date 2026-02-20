@@ -182,7 +182,7 @@ public struct FcapCommand: AsyncParsableCommand {
         }
     }
 
-    /// Write a line to stdout. Returns false on EPIPE (broken pipe → clean exit).
+    /// Write a line to stdout. Returns false on stdout error (e.g. broken pipe).
     /// Relies on setlinebuf(stdout) being called in run() — no explicit fflush needed.
     @discardableResult
     private static func writeLine(_ line: String) -> Bool {
