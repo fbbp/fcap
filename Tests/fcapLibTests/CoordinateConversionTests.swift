@@ -38,4 +38,22 @@ struct CoordinateConversionTests {
         #expect(result.x == 0)
         #expect(result.y == 0)
     }
+
+    @Test("toPixelPoint clamps values exceeding 1.0 to dimension")
+    func toPixelPointClampsUpperBound() {
+        let normalized = CGPoint(x: 1.001, y: 1.005)
+        let result = CoordinateConversion.toPixelPoint(normalized, width: 1920, height: 1080)
+        #expect(result.x == 1920)
+        #expect(result.y == 1080)
+    }
+
+    @Test("toPixelRect clamps values exceeding 1.0 to dimension")
+    func toPixelRectClampsUpperBound() {
+        let normalized = CGRect(x: 1.001, y: 1.001, width: 1.001, height: 1.001)
+        let result = CoordinateConversion.toPixelRect(normalized, width: 1920, height: 1080)
+        #expect(result.x == 1920)
+        #expect(result.y == 1080)
+        #expect(result.w == 1920)
+        #expect(result.h == 1080)
+    }
 }

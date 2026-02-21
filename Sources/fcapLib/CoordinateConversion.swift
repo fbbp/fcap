@@ -15,17 +15,17 @@ struct PixelPoint: Equatable {
 enum CoordinateConversion {
     static func toPixelPoint(_ point: CGPoint, width: Int, height: Int) -> PixelPoint {
         PixelPoint(
-            x: max(0, Int((point.x * Double(width)).rounded(.down))),
-            y: max(0, Int((point.y * Double(height)).rounded(.down)))
+            x: max(0, min(width, Int((point.x * Double(width)).rounded(.toNearestOrAwayFromZero)))),
+            y: max(0, min(height, Int((point.y * Double(height)).rounded(.toNearestOrAwayFromZero))))
         )
     }
 
     static func toPixelRect(_ rect: CGRect, width: Int, height: Int) -> PixelRect {
         PixelRect(
-            x: max(0, Int((rect.origin.x * Double(width)).rounded(.down))),
-            y: max(0, Int((rect.origin.y * Double(height)).rounded(.down))),
-            w: max(0, Int((rect.size.width * Double(width)).rounded(.down))),
-            h: max(0, Int((rect.size.height * Double(height)).rounded(.down)))
+            x: max(0, min(width, Int((rect.origin.x * Double(width)).rounded(.toNearestOrAwayFromZero)))),
+            y: max(0, min(height, Int((rect.origin.y * Double(height)).rounded(.toNearestOrAwayFromZero)))),
+            w: max(0, min(width, Int((rect.size.width * Double(width)).rounded(.toNearestOrAwayFromZero)))),
+            h: max(0, min(height, Int((rect.size.height * Double(height)).rounded(.toNearestOrAwayFromZero))))
         )
     }
 }

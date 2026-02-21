@@ -4,7 +4,7 @@ import Foundation
 
 enum NDJSONWriter {
 
-    static func serialize(_ frame: Frame) -> String {
+    static func serialize(_ frame: Frame, verbose: Bool = false) -> String {
         var s = "{\"t\":"
         s += FormatHelpers.formatTimestamp(frame.timestamp)
         s += ",\"seq\":\(frame.sequenceNumber)"
@@ -12,7 +12,9 @@ enum NDJSONWriter {
         s += ",\"meta\":{"
         s += "\"w\":\(frame.metadata.width)"
         s += ",\"h\":\(frame.metadata.height)"
-        s += ",\"scale\":\(FormatHelpers.formatDouble(frame.metadata.scale))"
+        if verbose {
+            s += ",\"scale\":\(FormatHelpers.formatDouble(frame.metadata.scale))"
+        }
         if let windowID = frame.metadata.windowID {
             s += ",\"windowID\":\(windowID)"
         }
@@ -23,20 +25,21 @@ enum NDJSONWriter {
             s += ",\"bundleID\":\"\(FormatHelpers.escapeJSON(bundleID))\""
         }
         if let cursor = frame.metadata.cursorPosition {
-            s += ",\"cursor\":[\(FormatHelpers.formatDouble(Double(cursor.x))),\(FormatHelpers.formatDouble(Double(cursor.y)))]"
+            let pp = CoordinateConversion.toPixelPoint(
+                cursor, width: frame.metadata.width, height: frame.metadata.height)
+            s += ",\"cursor\":[\(pp.x),\(pp.y)]"
         }
         s += "}"
         s += ",\"content\":["
         for (i, element) in frame.textContent.enumerated() {
             if i > 0 { s += "," }
             s += "{\"text\":\"\(FormatHelpers.escapeJSON(element.text))\""
-            s += ",\"rect\":["
-            s += "\(FormatHelpers.formatDouble(Double(element.rect.origin.x)))"
-            s += ",\(FormatHelpers.formatDouble(Double(element.rect.origin.y)))"
-            s += ",\(FormatHelpers.formatDouble(Double(element.rect.size.width)))"
-            s += ",\(FormatHelpers.formatDouble(Double(element.rect.size.height)))"
-            s += "]"
-            s += ",\"confidence\":\(FormatHelpers.formatFloat(element.confidence))"
+            let pr = CoordinateConversion.toPixelRect(
+                element.rect, width: frame.metadata.width, height: frame.metadata.height)
+            s += ",\"rect\":[\(pr.x),\(pr.y),\(pr.w),\(pr.h)]"
+            if verbose || element.confidence != 1.0 {
+                s += ",\"confidence\":\(FormatHelpers.formatFloat(element.confidence))"
+            }
             s += "}"
         }
         s += "]}"
