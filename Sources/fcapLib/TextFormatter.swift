@@ -65,16 +65,16 @@ enum TextFormatter {
     static func formatError(_ error: CaptureError) -> String {
         let info = ErrorMapping.map(error)
         let message = error.errorDescription ?? String(describing: error)
-        var s = "@error code=\(info.code) msg=\"\(message)\""
+        var s = "@error code=\(info.code) msg=\"\(FormatHelpers.escapeJSON(message))\""
         if let fix = info.fix {
-            s += " fix=\"\(fix)\""
+            s += " fix=\"\(FormatHelpers.escapeJSON(fix))\""
         }
         return s
     }
 
     static func formatInternalError(_ error: Error) -> String {
         let message = "Unexpected error: \(error.localizedDescription)"
-        return "@error code=internal_error msg=\"\(message)\""
+        return "@error code=internal_error msg=\"\(FormatHelpers.escapeJSON(message))\""
     }
 
     static func formatTextOnly(_ frame: Frame) -> String {

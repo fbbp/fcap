@@ -254,10 +254,13 @@ public struct FcapCommand: AsyncParsableCommand {
             line = NDJSONWriter.serialize(frame, verbose: true)
         }
         guard writeLine(line) else { return false }
-        if case .json = format {} else if case .jsonVerbose = format {} else {
-            print("")
+        switch format {
+        case .text, .textVerbose, .textOnly:
+            guard writeLine("") else { return false }
+        case .json, .jsonVerbose:
+            break
         }
-        return ferror(stdout) == 0
+        return true
     }
 
     /// Write a line to stdout. Returns false on stdout error (e.g. broken pipe).
