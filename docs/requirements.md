@@ -241,7 +241,7 @@ When higher-priority flags are present, lower-priority flags are silently ignore
 | `--text-only` | Text format, no coordinates, no confidence, no cursor |
 | `--json` | NDJSON with `[x,y,w,h]` integer pixel coordinates, confidence only when < 1.0 |
 | `--json --verbose` | NDJSON with confidence always shown, scale in meta |
-| `--all` | With `-l windows` only: show all windows (skip default filter) |
+| `--all` | With `-l windows` only: show all windows (skip default filter). Silently ignored outside discovery mode. |
 
 **Invalid combinations** (ArgumentParser validation error, exit 2):
 * `--text-only --verbose` — contradictory (strip spatial info vs add detail)
