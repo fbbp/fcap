@@ -416,21 +416,33 @@ public struct FcapCommand: AsyncParsableCommand {
 - フラグ優先順位の解決（Discovery > Capture）
 - フレーム数制限（`-n`）の適用
 - Discovery (`-l`) の処理
-- NDJSONWriter による全出力のシリアライズ（Frame, Discovery 結果）
-- エラー → JSON エラー出力 + exit code
+- OutputFormatter（TextFormatter / NDJSONWriter）による多フォーマット出力ルーティング（デフォルトはテキスト、`--json` 指定時に JSON）
+- エラー出力: デフォルトはテキスト (`@error`) + exit code、`--json` 指定時のみ JSON エラー出力 + exit code
 
-### NDJSONWriter
+### OutputFormatter (NDJSONWriter → 多フォーマット対応)
 
-`Sources/fcapLib/NDJSONWriter.swift` — CLI 層に属するシリアライザ。FastCapCore の型を NDJSON 文字列に変換する唯一の場所。
+`Sources/fcapLib/` — CLI 層に属する出力フォーマッタ。FastCapCore の型をテキストまたは JSON 文字列に変換する唯一の場所。
+
+#### OutputFormat enum
 
 ```swift
-/// FastCapCore は出力形式を一切知らない。
-/// NDJSON スキーマの全判断（フィールド名略称、optional 省略）はここに集約。
-/// 安定したフィールド順序のため JSONEncoder ではなく手書きシリアライズを採用。
-/// Note: 座標変換 (Vision bottom-left → top-left) は FastCapCore 側で実施済み。
-/// NDJSONWriter は変換済み座標をそのまま出力する。
+/// 出力フォーマットの選択。FcapCommand のフラグから構築。
+enum OutputFormat {
+    case text          // デフォルト: [x,y] 座標、confidence <1.0 のみ
+    case textVerbose   // --verbose: [x,y,w,h]、confidence 常時、scale
+    case textOnly      // --text-only: 座標なし
+    case json          // --json: NDJSON、[x,y,w,h] 整数px、confidence <1.0 のみ
+    case jsonVerbose   // --json --verbose: confidence 常時、scale
+}
+```
+
+#### NDJSONWriter (JSON フォーマット)
+
+既存の NDJSONWriter を拡張。座標を正規化 float → 整数ピクセルに変換。
+
+```swift
 enum NDJSONWriter {
-    static func serialize(_ frame: Frame) -> String
+    static func serialize(_ frame: Frame, verbose: Bool = false) -> String
     static func serialize(_ displays: [DisplayInfo]) -> String
     static func serialize(_ windows: [WindowInfo]) -> String
     static func serializeError(_ error: CaptureError) -> String
@@ -438,21 +450,39 @@ enum NDJSONWriter {
 }
 ```
 
+変更点:
+- 座標: `FrameMetadata.width/height` を使って正規化 [0,1] → 整数ピクセル変換
+- `cursor`: `[Int, Int]` 整数ピクセル
+- `rect`: `[Int, Int, Int, Int]` 整数ピクセル [x, y, w, h]
+- `confidence`: デフォルトで 1.0 時は key 省略。`verbose: true` で常時出力
+- `scale`: デフォルトで省略。`verbose: true` で出力
+
+#### TextFormatter (テキストフォーマット)
+
+新規追加。テキストフォーマットの出力を担当。
+
+```swift
+enum TextFormatter {
+    static func formatFrame(_ frame: Frame, verbose: Bool = false) -> String
+    static func formatTextOnly(_ frame: Frame) -> String
+    static func formatDisplays(_ displays: [DisplayInfo]) -> String
+    static func formatWindows(_ windows: [WindowInfo]) -> String
+    static func formatError(_ error: CaptureError) -> String
+    static func formatInternalError(_ error: Error) -> String
+}
+```
+
 責務:
-- `Frame.timestamp: Date` → `"t": UnixDouble` 変換
-- `FrameMetadata.width/height` → `"w"/"h"` 略称マッピング
-- `FrameMetadata.cursorPosition: CGPoint?` → `"cursor": [x, y]` 配列変換
-- optional フィールド（`windowID`, `windowTitle`, `bundleID`）の nil 時 key 省略
-- Discovery キーマッピング: `DisplayInfo.isMain` → `"main"`, `WindowInfo.isOnScreen` → `"onScreen"`（Swift は `is` prefix が慣例、JSON は compact key を採用）
-- Discovery optional フィールド: `WindowInfo.title`, `WindowInfo.bundleID` が nil の場合 key 省略
-- Discovery 結果の JSON シリアライズ
-- `CaptureError` → JSON エラー行 (`{"type":"error","code":"...","message":"..."}`) のシリアライズ
-- 任意 `Error` → `internal_error` JSON エラー行のシリアライズ
+- `@frame` ヘッダ行生成: `seq`, `t` (ms精度), 解像度, `cursor` (整数px)
+- content 行生成: `[x,y] text` (default) / `[x,y,w,h] text\tconfidence` (verbose) / `text` (text-only)
+- `@displays`, `@windows` テキスト出力
+- `@error` テキスト出力
+- 正規化座標 → 整数ピクセル変換
 
 **FastCapCore の Frame 型はシリアライズメソッドを持たない。** これにより:
 - GateKeeper adapter は `Frame → ChangeEvent` 独自変換を定義できる
 - テストは Frame を直接 assert できる（JSON パース不要）
-- 将来の別フォーマット出力（CSV, protobuf 等）は新たなシリアライザを追加するだけ
+- 将来の別フォーマット出力（delta, AX 統合等）は新たなフォーマッタを追加するだけ
 
 ## テスト構成
 
