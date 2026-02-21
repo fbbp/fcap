@@ -27,6 +27,9 @@ PR-4 (ScreenDiscovery + ScreenCapturer) #21-27  ← 2 sessions, 1 PR
 PR-5 (CLI integration) #29-33
   │
   ▼
+PR-5b (Output format redesign)
+  │
+  ▼
 PR-6 (Integration/E2E tests) #28, #34
   │
   ▼
@@ -208,6 +211,35 @@ macOS CI (swift build + swift test) の追加 + パイプライン最終調整�
   - macOS runner, swift build + swift test
   - LocalIntegrationTests skip 設定
 - **Acceptance**: CI green on all test targets
+
+---
+
+### PR-5b: Output Format Redesign
+
+LLM 最適化テキストフォーマットをデフォルトに。JSON を `--json` でオプション提供。座標を整数ピクセルに変更。
+
+- **Branch**: `feat/output-format-redesign`
+- **Issues**: Epic #53, Closes #54, #55, #56, #57, #58
+- **Depends on**: PR-5
+- **Scope**:
+  - `OutputFormat` enum — フォーマット選択 (text/textVerbose/textOnly/json/jsonVerbose)
+  - `TextFormatter` — テキストフォーマット出力 (frame, discovery, error)
+  - `NDJSONWriter` 更新 — 整数ピクセル座標、confidence 省略
+  - `FcapCommand` — `--json`, `--verbose`, `--text-only`, `--all` フラグ追加
+  - Windows フィルタ — デフォルト: onScreen + 非空タイトル
+  - 全テスト更新・追加
+- **Design notes**:
+  - 座標: 正規化 [0,1] → 整数ピクセル (FrameMetadata.width/height で変換)
+  - テキスト default: `[x,y] text` + confidence <1.0 のみタブ区切り
+  - テキスト verbose: `[x,y,w,h] text\tconfidence` + scale
+  - text-only: テキストのみ、座標なし
+  - JSON default: `[x,y,w,h]` 整数px、confidence <1.0 のみ
+  - JSON verbose: confidence 常時 + scale
+  - Discovery text: `@displays` / `@windows` フォーマット
+  - Error text: `@error code=... msg="..."`
+  - フレーム間デリミタ: 空行 (`\n\n`)
+  - Flag validation: `--text-only` と `--verbose`/`--json` は排他
+- **Acceptance**: 全フォーマット出力、フラグ排他バリデーション、swift build + swift test green
 
 ---
 
