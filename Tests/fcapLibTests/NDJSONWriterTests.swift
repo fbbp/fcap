@@ -5,121 +5,169 @@ import Testing
 @testable import FastCapCore
 @testable import fcapLib
 
-// MARK: - Helpers
+// MARK: - Integer Pixel Coordinate Tests
 
-private func parseJSON(_ string: String) throws -> [String: Any] {
-    let data = Data(string.utf8)
-    return try JSONSerialization.jsonObject(with: data) as! [String: Any]
-}
+@Suite("NDJSONWriter — Integer Pixels")
+struct NDJSONWriterIntegerPixelTests {
 
-private func parseJSONArray(_ string: String) throws -> [[String: Any]] {
-    let data = Data(string.utf8)
-    return try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
-}
+    @Test("confidence 1.0 omitted from content element")
+    func confidenceOneOmitted() throws {
+        let frame = makeFrame(
+            width: 1000,
+            height: 1000,
+            textContent: [
+                TextElement(
+                    text: "Perfect",
+                    rect: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4),
+                    confidence: 1.0
+                ),
+            ]
+        )
 
-/// Extract top-level key order from a raw JSON string.
-private func extractKeyOrder(_ json: String) -> [String] {
-    var keys: [String] = []
-    var i = json.startIndex
-
-    // Find the first '{'
-    while i < json.endIndex, json[i] != "{" { json.formIndex(after: &i) }
-    guard i < json.endIndex else { return keys }
-    json.formIndex(after: &i) // skip '{'
-
-    var depth = 1
-    var inString = false
-    var escaped = false
-    var currentKey: String?
-    var keyStart: String.Index?
-    var expectingKey = true
-
-    while i < json.endIndex, depth > 0 {
-        let c = json[i]
-
-        if escaped {
-            escaped = false
-            json.formIndex(after: &i)
-            continue
-        }
-
-        if c == "\\" && inString {
-            escaped = true
-            json.formIndex(after: &i)
-            continue
-        }
-
-        if c == "\"" {
-            if inString {
-                if expectingKey {
-                    currentKey = String(json[keyStart!..<i])
-                }
-                inString = false
-            } else {
-                inString = true
-                keyStart = json.index(after: i)
-            }
-            json.formIndex(after: &i)
-            continue
-        }
-
-        if inString {
-            json.formIndex(after: &i)
-            continue
-        }
-
-        switch c {
-        case "{", "[":
-            depth += 1
-            expectingKey = c == "{"
-        case "}", "]":
-            depth -= 1
-        case ":":
-            if depth == 1, let key = currentKey {
-                keys.append(key)
-                currentKey = nil
-                expectingKey = false
-            }
-        case ",":
-            if depth == 1 {
-                expectingKey = true
-            }
-        default:
-            break
-        }
-
-        json.formIndex(after: &i)
+        let json = NDJSONWriter.serialize(frame)
+        #expect(!json.contains("\"confidence\""))
     }
 
-    return keys
-}
+    @Test("default meta field order has no scale")
+    func defaultMetaFieldOrder() throws {
+        let frame = makeFrame(
+            windowID: 1,
+            windowTitle: "T",
+            bundleID: "com.x",
+            cursorPosition: CGPoint(x: 0.5, y: 0.5)
+        )
 
-private func makeFrame(
-    timestamp: Date = Date(timeIntervalSince1970: 1_715_000_000.123),
-    sequenceNumber: Int = 42,
-    width: Int = 3840,
-    height: Int = 2160,
-    scale: Double = 2.0,
-    windowID: CGWindowID? = nil,
-    windowTitle: String? = nil,
-    bundleID: String? = nil,
-    cursorPosition: CGPoint? = nil,
-    textContent: [TextElement] = []
-) -> Frame {
-    Frame(
-        timestamp: timestamp,
-        sequenceNumber: sequenceNumber,
-        metadata: FrameMetadata(
-            width: width,
-            height: height,
-            scale: scale,
-            windowID: windowID,
-            windowTitle: windowTitle,
-            bundleID: bundleID,
-            cursorPosition: cursorPosition
-        ),
-        textContent: textContent
-    )
+        let json = NDJSONWriter.serialize(frame)
+        let metaRange = json.range(of: "\"meta\":")!
+        let metaStart = metaRange.upperBound
+        var depth = 0
+        var metaEnd = metaStart
+        for idx in json[metaStart...].indices {
+            if json[idx] == "{" { depth += 1 }
+            if json[idx] == "}" {
+                depth -= 1
+                if depth == 0 {
+                    metaEnd = json.index(after: idx)
+                    break
+                }
+            }
+        }
+        let metaJSON = String(json[metaStart..<metaEnd])
+        let metaKeys = extractKeyOrder(metaJSON)
+        #expect(metaKeys == ["w", "h", "windowID", "windowTitle", "bundleID", "cursor"])
+    }
+
+    @Test("verbose meta field order includes scale")
+    func verboseMetaFieldOrder() throws {
+        let frame = makeFrame(
+            windowID: 1,
+            windowTitle: "T",
+            bundleID: "com.x",
+            cursorPosition: CGPoint(x: 0.5, y: 0.5)
+        )
+
+        let json = NDJSONWriter.serialize(frame, verbose: true)
+        let metaRange = json.range(of: "\"meta\":")!
+        let metaStart = metaRange.upperBound
+        var depth = 0
+        var metaEnd = metaStart
+        for idx in json[metaStart...].indices {
+            if json[idx] == "{" { depth += 1 }
+            if json[idx] == "}" {
+                depth -= 1
+                if depth == 0 {
+                    metaEnd = json.index(after: idx)
+                    break
+                }
+            }
+        }
+        let metaJSON = String(json[metaStart..<metaEnd])
+        let metaKeys = extractKeyOrder(metaJSON)
+        #expect(metaKeys == ["w", "h", "scale", "windowID", "windowTitle", "bundleID", "cursor"])
+    }
+
+    @Test("verbose includes scale and confidence always")
+    func verboseIncludesScaleAndConfidence() throws {
+        let frame = makeFrame(
+            width: 1000,
+            height: 1000,
+            scale: 2.0,
+            textContent: [
+                TextElement(
+                    text: "Hello",
+                    rect: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4),
+                    confidence: 1.0
+                ),
+            ]
+        )
+
+        let json = NDJSONWriter.serialize(frame, verbose: true)
+        let obj = try parseJSON(json)
+        let meta = obj["meta"] as! [String: Any]
+        #expect(meta["scale"] as! Double == 2.0)
+
+        let content = obj["content"] as! [[String: Any]]
+        #expect(content[0]["confidence"] as! Double == 1.0)
+    }
+
+    @Test("scale omitted from meta by default")
+    func scaleOmittedByDefault() throws {
+        let frame = makeFrame(scale: 2.0)
+        let json = NDJSONWriter.serialize(frame)
+        #expect(!json.contains("\"scale\""))
+    }
+
+    @Test("confidence < 1.0 present on content element")
+    func confidenceLowPresent() throws {
+        let frame = makeFrame(
+            width: 1000,
+            height: 1000,
+            textContent: [
+                TextElement(
+                    text: "Fuzzy",
+                    rect: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4),
+                    confidence: 0.87
+                ),
+            ]
+        )
+
+        let json = NDJSONWriter.serialize(frame)
+        let obj = try parseJSON(json)
+        let content = obj["content"] as! [[String: Any]]
+        let confidence = content[0]["confidence"] as! Double
+        #expect(abs(confidence - 0.87) < 0.001)
+    }
+
+    @Test("cursor outputs integer pixel coordinates")
+    func cursorIntegerPixels() throws {
+        let frame = makeFrame(
+            width: 1000,
+            height: 1000,
+            cursorPosition: CGPoint(x: 0.073, y: 0.575)
+        )
+
+        let json = NDJSONWriter.serialize(frame)
+        #expect(json.contains("\"cursor\":[73,575]"))
+    }
+
+    @Test("rect outputs integer pixel coordinates")
+    func rectIntegerPixels() throws {
+        let frame = makeFrame(
+            width: 1000,
+            height: 1000,
+            textContent: [
+                TextElement(
+                    text: "Hello",
+                    rect: CGRect(x: 0.073, y: 0.070, width: 0.365, height: 0.044),
+                    confidence: 0.95
+                ),
+            ]
+        )
+
+        let json = NDJSONWriter.serialize(frame)
+        // Rect should be integer pixels: [73,70,365,44] not floats
+        #expect(json.contains("\"rect\":[73,70,365,44]"))
+    }
 }
 
 // MARK: - Frame Serialization Tests
@@ -160,20 +208,22 @@ struct NDJSONWriterFrameTests {
         let meta = obj["meta"] as! [String: Any]
         #expect(meta["w"] as! Int == 3840)
         #expect(meta["h"] as! Int == 2160)
-        #expect(meta["scale"] as! Double == 2.0)
+        #expect(meta["scale"] == nil) // scale omitted by default
         #expect(meta["windowID"] as! UInt32 == 12345)
         #expect(meta["windowTitle"] as! String == "Terminal — zsh")
         #expect(meta["bundleID"] as! String == "com.apple.Terminal")
 
-        let cursor = meta["cursor"] as! [Double]
-        #expect(cursor == [0.45, 0.32])
+        // cursor: Int(round(0.45 * 3840)) = 1728, Int(round(0.32 * 2160)) = 691
+        let cursor = meta["cursor"] as! [Int]
+        #expect(cursor == [1728, 691])
 
         // Verify content
         let content = obj["content"] as! [[String: Any]]
         #expect(content.count == 1)
         #expect(content[0]["text"] as! String == "File")
-        let rect = content[0]["rect"] as! [Double]
-        #expect(rect == [0.01, 0.0, 0.05, 0.02])
+        // rect: Int(round(0.01*3840))=38, Int(round(0.0*2160))=0, Int(round(0.05*3840))=192, Int(round(0.02*2160))=43
+        let rect = content[0]["rect"] as! [Int]
+        #expect(rect == [38, 0, 192, 43])
         #expect(content[0]["confidence"] as! Double == 0.98)
     }
 
@@ -268,22 +318,22 @@ struct NDJSONWriterFrameTests {
         #expect(abs(confidence - 0.98) < 0.001)
     }
 
-    @Test("serialize frame — Double scale precision")
+    @Test("serialize frame — Double scale precision (verbose)")
     func scalePrecision() throws {
         let frame = makeFrame(scale: 2.0)
 
-        let json = NDJSONWriter.serialize(frame)
+        let json = NDJSONWriter.serialize(frame, verbose: true)
         #expect(json.contains("\"scale\":2.0"))
     }
 
-    @Test("serialize frame — non-finite Double produces null")
+    @Test("serialize frame — non-finite Double produces null (verbose)")
     func nonFiniteDouble() throws {
         let frame = makeFrame(scale: .infinity)
-        let json = NDJSONWriter.serialize(frame)
+        let json = NDJSONWriter.serialize(frame, verbose: true)
         #expect(json.contains("\"scale\":null"))
 
         let nanFrame = makeFrame(scale: .nan)
-        let nanJSON = NDJSONWriter.serialize(nanFrame)
+        let nanJSON = NDJSONWriter.serialize(nanFrame, verbose: true)
         #expect(nanJSON.contains("\"scale\":null"))
     }
 
@@ -348,7 +398,7 @@ struct NDJSONWriterFrameTests {
         }
         let metaJSON = String(json[metaStart..<metaEnd])
         let metaKeys = extractKeyOrder(metaJSON)
-        #expect(metaKeys == ["w", "h", "scale", "windowID", "windowTitle", "bundleID", "cursor"])
+        #expect(metaKeys == ["w", "h", "windowID", "windowTitle", "bundleID", "cursor"])
     }
 }
 
