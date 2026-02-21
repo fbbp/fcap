@@ -37,7 +37,7 @@ enum TextFormatter {
         for window in windows {
             s += "\n\(window.id)"
             if let title = window.title {
-                s += " \"\(title)\""
+                s += " \"\(FormatHelpers.escapeJSON(title))\""
             }
             if let bundleID = window.bundleID {
                 s += " \(bundleID)"
