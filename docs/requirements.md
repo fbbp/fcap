@@ -59,7 +59,7 @@ For every captured frame (`CMSampleBuffer`):
 ### 3.3 Output (Multi-Format Stream)
 
 * Default Format: LLM-optimized **text format** sent to `stdout`. Designed to minimize token consumption when injected into LLM context windows.
-* Alternative Format: NDJSON via `--json` flag for programmatic consumers (jq, scripts).
+* Alternative Format: JSON via `--json` flag for programmatic consumers (jq, scripts). Streaming frames use NDJSON (one JSON object per line); discovery output (`-l`) uses a single JSON array.
 * Content: Each frame contains OCR-extracted text elements with integer pixel coordinates, derived from a single captured frame.
 * No image data is included in the output.
 * Coordinate System: **Integer logical pixels** (top-left origin). Vision Framework normalized [0,1] coordinates are converted using `FrameMetadata.width`/`height` at serialization time. Retina displays use logical pixel space; `meta.scale` enables physical pixel conversion when needed.
@@ -249,8 +249,8 @@ When higher-priority flags are present, lower-priority flags are silently ignore
 
 ### Signal Handling
 
-* **SIGINT/SIGTERM**: Graceful stop. The current `for await` iteration completes (do not wait for in-flight OCR on the *next* frame), then exit 0. No partial JSON lines are written.
-* **SIGPIPE**: Ignored (`signal(SIGPIPE, SIG_IGN)`). When the downstream pipe consumer terminates (e.g., `fcap | head -n 5`), the next `print()` fails silently, triggering a clean exit 0. Without this, Swift's default SIGPIPE handler terminates the process immediately, potentially leaving a partial JSON line in the pipe buffer.
+* **SIGINT/SIGTERM**: Graceful stop. The current `for await` iteration completes (do not wait for in-flight OCR on the *next* frame), then exit 0. No partial output lines or frames are written.
+* **SIGPIPE**: Ignored (`signal(SIGPIPE, SIG_IGN)`). When the downstream pipe consumer terminates (e.g., `fcap | head -n 5`), the next `print()` fails silently, triggering a clean exit 0. Without this, Swift's default SIGPIPE handler terminates the process immediately, potentially leaving a partial line in the pipe buffer.
 
 ### Usage Examples
 

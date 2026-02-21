@@ -416,8 +416,8 @@ public struct FcapCommand: AsyncParsableCommand {
 - フラグ優先順位の解決（Discovery > Capture）
 - フレーム数制限（`-n`）の適用
 - Discovery (`-l`) の処理
-- NDJSONWriter による全出力のシリアライズ（Frame, Discovery 結果）
-- エラー → JSON エラー出力 + exit code
+- OutputFormatter（TextFormatter / NDJSONWriter）による多フォーマット出力ルーティング（デフォルトはテキスト、`--json` 指定時に JSON）
+- エラー出力: デフォルトはテキスト (`@error`) + exit code、`--json` 指定時のみ JSON エラー出力 + exit code
 
 ### OutputFormatter (NDJSONWriter → 多フォーマット対応)
 
