@@ -21,5 +21,6 @@ let package = Package(
         .executableTarget(name: "fcap", dependencies: ["fcapLib"]),
         .testTarget(name: "FastCapCoreTests", dependencies: ["FastCapCore"]),
         .testTarget(name: "fcapLibTests", dependencies: ["fcapLib"]),
+        .testTarget(name: "E2ETests"),
     ]
 )
