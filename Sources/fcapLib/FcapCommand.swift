@@ -22,6 +22,10 @@ public struct FcapCommand: AsyncParsableCommand {
     @Option(name: [.short, .long]) var list: ListTarget?
     @Option(name: [.customShort("n"), .long]) var count: Int?
     @Option(name: [.customShort("e"), .long]) var every: Int = 1
+    @Flag var json = false
+    @Flag var verbose = false
+    @Flag var textOnly = false
+    @Flag var all = false
 
     public init() {}
 
@@ -33,6 +37,12 @@ public struct FcapCommand: AsyncParsableCommand {
             guard count >= 1 else {
                 throw ValidationError("--count must be at least 1")
             }
+        }
+        if textOnly && verbose {
+            throw ValidationError("--text-only and --verbose cannot be combined")
+        }
+        if textOnly && json {
+            throw ValidationError("--text-only and --json cannot be combined")
         }
     }
 
