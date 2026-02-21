@@ -115,3 +115,38 @@ struct FcapCommandFlagTests {
         }
     }
 }
+
+// MARK: - Cycle 58-1: resolvedOutputFormat
+
+@Suite("FcapCommand resolvedOutputFormat")
+struct FcapCommandResolvedFormatTests {
+    @Test("resolvedOutputFormat defaults to .text")
+    func defaultFormat() throws {
+        let cmd = try FcapCommand.parse([])
+        #expect(cmd.resolvedOutputFormat == .text)
+    }
+
+    @Test("resolvedOutputFormat with --json returns .json")
+    func jsonFormat() throws {
+        let cmd = try FcapCommand.parse(["--json"])
+        #expect(cmd.resolvedOutputFormat == .json)
+    }
+
+    @Test("resolvedOutputFormat with --verbose returns .textVerbose")
+    func verboseFormat() throws {
+        let cmd = try FcapCommand.parse(["--verbose"])
+        #expect(cmd.resolvedOutputFormat == .textVerbose)
+    }
+
+    @Test("resolvedOutputFormat with --json --verbose returns .jsonVerbose")
+    func jsonVerboseFormat() throws {
+        let cmd = try FcapCommand.parse(["--json", "--verbose"])
+        #expect(cmd.resolvedOutputFormat == .jsonVerbose)
+    }
+
+    @Test("resolvedOutputFormat with --text-only returns .textOnly")
+    func textOnlyFormat() throws {
+        let cmd = try FcapCommand.parse(["--text-only"])
+        #expect(cmd.resolvedOutputFormat == .textOnly)
+    }
+}

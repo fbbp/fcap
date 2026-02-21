@@ -13,7 +13,7 @@ enum ListTarget: String, ExpressibleByArgument, CaseIterable {
 public struct FcapCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "fcap",
-        abstract: "Screen OCR to NDJSON stream"
+        abstract: "Screen OCR stream for AI agents"
     )
 
     @Option var display: UInt32?
@@ -26,6 +26,10 @@ public struct FcapCommand: AsyncParsableCommand {
     @Flag var verbose = false
     @Flag var textOnly = false
     @Flag var all = false
+
+    var resolvedOutputFormat: OutputFormat {
+        OutputFormat.resolve(json: json, verbose: verbose, textOnly: textOnly)
+    }
 
     public init() {}
 
@@ -67,12 +71,15 @@ public struct FcapCommand: AsyncParsableCommand {
         let display = self.display
         let every = self.every
         let count = self.count
+        let format = resolvedOutputFormat
+        let showAll = self.all
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 try await Self.captureLoop(
                     list: list, app: app, window: window,
-                    display: display, every: every, count: count
+                    display: display, every: every, count: count,
+                    format: format, showAll: showAll
                 )
             }
             group.addTask { await Self.awaitTerminationSignal() }
@@ -131,11 +138,18 @@ public struct FcapCommand: AsyncParsableCommand {
         window: UInt32?,
         display: UInt32?,
         every: Int,
-        count: Int?
+        count: Int?,
+        format: OutputFormat,
+        showAll: Bool
     ) async throws {
         // Priority 0: Permission check (before any ScreenCaptureKit operation)
         guard ScreenPermission.isAuthorized() else {
-            writeLine(NDJSONWriter.serializeError(.permissionDenied))
+            switch format {
+            case .json, .jsonVerbose:
+                writeLine(NDJSONWriter.serializeError(.permissionDenied))
+            case .text, .textVerbose, .textOnly:
+                writeLine(TextFormatter.formatError(.permissionDenied))
+            }
             throw ExitCode(1)
         }
 
@@ -145,16 +159,37 @@ public struct FcapCommand: AsyncParsableCommand {
                 switch list {
                 case .displays:
                     let displays = try await ScreenDiscovery.displays()
-                    writeLine(NDJSONWriter.serialize(displays))
+                    switch format {
+                    case .json, .jsonVerbose:
+                        writeLine(NDJSONWriter.serialize(displays))
+                    case .text, .textVerbose, .textOnly:
+                        writeLine(TextFormatter.formatDisplays(displays))
+                    }
                 case .windows:
-                    let windows = try await ScreenDiscovery.windows()
-                    writeLine(NDJSONWriter.serialize(windows))
+                    let allWindows = try await ScreenDiscovery.windows()
+                    let windows = showAll ? allWindows : WindowFilter.applyDefault(allWindows)
+                    switch format {
+                    case .json, .jsonVerbose:
+                        writeLine(NDJSONWriter.serialize(windows))
+                    case .text, .textVerbose, .textOnly:
+                        writeLine(TextFormatter.formatWindows(windows, showAll: showAll))
+                    }
                 }
             } catch let error as CaptureError {
-                writeLine(NDJSONWriter.serializeError(error))
+                switch format {
+                case .json, .jsonVerbose:
+                    writeLine(NDJSONWriter.serializeError(error))
+                case .text, .textVerbose, .textOnly:
+                    writeLine(TextFormatter.formatError(error))
+                }
                 throw ExitCode(1)
             } catch {
-                writeLine(NDJSONWriter.serializeInternalError(error))
+                switch format {
+                case .json, .jsonVerbose:
+                    writeLine(NDJSONWriter.serializeInternalError(error))
+                case .text, .textVerbose, .textOnly:
+                    writeLine(TextFormatter.formatInternalError(error))
+                }
                 throw ExitCode(1)
             }
             return
@@ -173,23 +208,56 @@ public struct FcapCommand: AsyncParsableCommand {
 
             if let count {
                 for try await frame in await capturer.frames().prefix(count) {
-                    guard writeLine(NDJSONWriter.serialize(frame)) else { break }
+                    guard emitFrame(frame, format: format) else { break }
                 }
             } else {
                 for try await frame in await capturer.frames() {
-                    guard writeLine(NDJSONWriter.serialize(frame)) else { break }
+                    guard emitFrame(frame, format: format) else { break }
                 }
             }
         } catch let error as CaptureError {
-            writeLine(NDJSONWriter.serializeError(error))
+            switch format {
+            case .json, .jsonVerbose:
+                writeLine(NDJSONWriter.serializeError(error))
+            case .text, .textVerbose, .textOnly:
+                writeLine(TextFormatter.formatError(error))
+            }
             throw ExitCode(1)
         } catch is CancellationError {
             // SIGINT/SIGTERM → graceful exit
             return
         } catch {
-            writeLine(NDJSONWriter.serializeInternalError(error))
+            switch format {
+            case .json, .jsonVerbose:
+                writeLine(NDJSONWriter.serializeInternalError(error))
+            case .text, .textVerbose, .textOnly:
+                writeLine(TextFormatter.formatInternalError(error))
+            }
             throw ExitCode(1)
         }
+    }
+
+    /// Format and write a frame, adding a blank line delimiter for text formats.
+    /// Returns false on stdout error (e.g. broken pipe).
+    private static func emitFrame(_ frame: Frame, format: OutputFormat) -> Bool {
+        let line: String
+        switch format {
+        case .text:
+            line = TextFormatter.formatFrame(frame)
+        case .textVerbose:
+            line = TextFormatter.formatFrame(frame, verbose: true)
+        case .textOnly:
+            line = TextFormatter.formatTextOnly(frame)
+        case .json:
+            line = NDJSONWriter.serialize(frame)
+        case .jsonVerbose:
+            line = NDJSONWriter.serialize(frame, verbose: true)
+        }
+        guard writeLine(line) else { return false }
+        if case .json = format {} else if case .jsonVerbose = format {} else {
+            print("")
+        }
+        return ferror(stdout) == 0
     }
 
     /// Write a line to stdout. Returns false on stdout error (e.g. broken pipe).
