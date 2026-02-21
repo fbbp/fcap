@@ -125,6 +125,7 @@ final class RunningProcess: @unchecked Sendable {
     private let stdoutBuffer: OSAllocatedUnfairLock<Data>
     private let stderrBuffer: OSAllocatedUnfairLock<Data>
     private let eofGroup: DispatchGroup
+    private let eofReceived: OSAllocatedUnfairLock<Bool>
 
     init(args: [String]) throws {
         let process = Process()
@@ -142,15 +143,23 @@ final class RunningProcess: @unchecked Sendable {
         self.stdoutBuffer = OSAllocatedUnfairLock(initialState: Data())
         self.stderrBuffer = OSAllocatedUnfairLock(initialState: Data())
         self.eofGroup = DispatchGroup()
+        self.eofReceived = OSAllocatedUnfairLock(initialState: false)
 
         // Track stdout EOF
         eofGroup.enter()
 
-        stdoutPipe.fileHandleForReading.readabilityHandler = { [stdoutBuffer, eofGroup] handle in
+        stdoutPipe.fileHandleForReading.readabilityHandler = { [stdoutBuffer, eofGroup, eofReceived] handle in
             let data = handle.availableData
             if data.isEmpty {
-                // EOF
-                eofGroup.leave()
+                // EOF — guard against double-leave
+                let shouldLeave = eofReceived.withLock { received -> Bool in
+                    guard !received else { return false }
+                    received = true
+                    return true
+                }
+                if shouldLeave {
+                    eofGroup.leave()
+                }
             } else {
                 stdoutBuffer.withLock { $0.append(data) }
             }
@@ -158,9 +167,7 @@ final class RunningProcess: @unchecked Sendable {
 
         stderrPipe.fileHandleForReading.readabilityHandler = { [stderrBuffer] handle in
             let data = handle.availableData
-            if data.isEmpty {
-                // EOF — stderr, no group tracking needed
-            } else {
+            if !data.isEmpty {
                 stderrBuffer.withLock { $0.append(data) }
             }
         }
@@ -217,10 +224,19 @@ final class RunningProcess: @unchecked Sendable {
     }
 
     /// Terminate if still running (cleanup).
-    /// Clears readabilityHandlers before termination.
+    /// Clears readabilityHandlers before termination, then balances eofGroup.
     func terminateIfRunning() {
         stdoutPipe.fileHandleForReading.readabilityHandler = nil
         stderrPipe.fileHandleForReading.readabilityHandler = nil
+        // Balance eofGroup if EOF handler never fired (prevents waitForExit hang)
+        let shouldLeave = eofReceived.withLock { received -> Bool in
+            guard !received else { return false }
+            received = true
+            return true
+        }
+        if shouldLeave {
+            eofGroup.leave()
+        }
         if process.isRunning { process.terminate() }
     }
 

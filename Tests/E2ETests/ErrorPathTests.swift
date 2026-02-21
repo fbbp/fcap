@@ -54,8 +54,8 @@ extension E2ETests {
         @Test("E4: error invalid flags (no TCC gate)")
         func testErrorInvalidFlags() throws {
             let result = try ProcessRunner.run(["--text-only", "--verbose"])
-            // ArgumentParser validation error → exit code 2
-            #expect(result.exitCode == 2)
+            // ArgumentParser validation error → exit code 64 (EX_USAGE)
+            #expect(result.exitCode == 64)
             #expect(!result.stderr.isEmpty)
             #expect(result.stdout.isEmpty)
         }
