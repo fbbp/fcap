@@ -16,6 +16,11 @@ enum ProcessRunner {
     /// Override: FCAP_BINARY env var. Primary: #filePath-relative resolution.
     static var binaryPath: String {
         if let override = ProcessInfo.processInfo.environment["FCAP_BINARY"] {
+            guard FileManager.default.isExecutableFile(atPath: override) else {
+                preconditionFailure(
+                    "FCAP_BINARY override not executable at \(override)."
+                )
+            }
             return override
         }
         // #filePath → Tests/E2ETests/E2ETestHelpers.swift
