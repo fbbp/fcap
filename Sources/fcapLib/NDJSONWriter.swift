@@ -85,33 +85,9 @@ enum NDJSONWriter {
     }
 
     static func serializeError(_ error: CaptureError) -> String {
-        let code: String
-        let fix: String?
-
-        switch error {
-        case .permissionDenied:
-            code = "permission_denied"
-            fix =
-                "Open System Settings -> Privacy & Security -> Screen Recording and grant access"
-        case .displayNotFound:
-            code = "display_not_found"
-            fix = "Run 'fcap -l displays' to list available displays"
-        case .windowNotFound:
-            code = "window_not_found"
-            fix = "Run 'fcap -l windows' to list available windows"
-        case .applicationNotFound:
-            code = "application_not_found"
-            fix = "Verify the bundle ID and ensure the application is running"
-        case .ocrFailed:
-            code = "ocr_failed"
-            fix = nil
-        case .streamFailed:
-            code = "stream_failed"
-            fix = nil
-        }
-
+        let info = ErrorMapping.map(error)
         let message = error.errorDescription ?? String(describing: error)
-        return buildErrorJSON(code: code, message: message, fix: fix)
+        return buildErrorJSON(code: info.code, message: message, fix: info.fix)
     }
 
     static func serializeInternalError(_ error: Error) -> String {

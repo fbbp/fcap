@@ -72,6 +72,87 @@ struct TextFormatterTests {
         #expect(!result.contains("cursor="))
     }
 
+    @Test("formatError — permissionDenied with fix")
+    func formatErrorWithFix() {
+        let result = TextFormatter.formatError(.permissionDenied)
+        #expect(result.hasPrefix("@error code=permission_denied msg=\""))
+        #expect(result.contains("fix=\""))
+    }
+
+    @Test("formatError — ocrFailed without fix")
+    func formatErrorNoFix() {
+        let result = TextFormatter.formatError(.ocrFailed)
+        #expect(result.hasPrefix("@error code=ocr_failed msg=\""))
+        #expect(!result.contains("fix="))
+    }
+
+    @Test("formatInternalError — code is internal_error")
+    func formatInternalError() {
+        struct TestError: Error, LocalizedError {
+            var errorDescription: String? { "Something went wrong" }
+        }
+        let result = TextFormatter.formatInternalError(TestError())
+        #expect(result == "@error code=internal_error msg=\"Unexpected error: Something went wrong\"")
+    }
+
+    @Test("formatWindows — all fields present")
+    func formatWindowsAllFields() {
+        let windows = [
+            WindowInfo(id: 27117, title: "Terminal", bundleID: "com.apple.Terminal", displayID: 6, isOnScreen: true),
+        ]
+        let result = TextFormatter.formatWindows(windows)
+        let lines = result.split(separator: "\n", omittingEmptySubsequences: false)
+        #expect(lines[0] == "@windows")
+        #expect(lines[1] == "27117 \"Terminal\" com.apple.Terminal display=6")
+    }
+
+    @Test("formatWindows — nil title and bundleID omitted")
+    func formatWindowsNilFields() {
+        let windows = [
+            WindowInfo(id: 100, title: nil, bundleID: nil, displayID: 1, isOnScreen: true),
+        ]
+        let result = TextFormatter.formatWindows(windows)
+        let lines = result.split(separator: "\n", omittingEmptySubsequences: false)
+        #expect(lines[1] == "100 display=1")
+    }
+
+    @Test("formatWindows — showAll includes onScreen flag")
+    func formatWindowsShowAll() {
+        let windows = [
+            WindowInfo(id: 1, title: "A", bundleID: "com.a", displayID: 1, isOnScreen: true),
+            WindowInfo(id: 2, title: "B", bundleID: "com.b", displayID: 1, isOnScreen: false),
+        ]
+        let result = TextFormatter.formatWindows(windows, showAll: true)
+        let lines = result.split(separator: "\n", omittingEmptySubsequences: false)
+        #expect(lines[1].contains("onScreen"))
+        #expect(!lines[2].contains("onScreen"))
+    }
+
+    @Test("formatWindows — empty array")
+    func formatWindowsEmpty() {
+        let result = TextFormatter.formatWindows([])
+        #expect(result == "@windows")
+    }
+
+    @Test("formatDisplays — empty array")
+    func formatDisplaysEmpty() {
+        let result = TextFormatter.formatDisplays([])
+        #expect(result == "@displays")
+    }
+
+    @Test("formatDisplays — multiple displays")
+    func formatDisplaysMultiple() {
+        let displays = [
+            DisplayInfo(id: 2, width: 1920, height: 1080, scale: 1.0, isMain: true),
+            DisplayInfo(id: 5, width: 2560, height: 1440, scale: 2.0, isMain: false),
+        ]
+        let result = TextFormatter.formatDisplays(displays)
+        let lines = result.split(separator: "\n", omittingEmptySubsequences: false)
+        #expect(lines[0] == "@displays")
+        #expect(lines[1] == "2 1920x1080 scale=1.0 main")
+        #expect(lines[2] == "5 2560x1440 scale=2.0")
+    }
+
     @Test("formatTextOnly — no coords, no confidence, no cursor")
     func formatTextOnly() {
         let result = TextFormatter.formatTextOnly(testFrame)
