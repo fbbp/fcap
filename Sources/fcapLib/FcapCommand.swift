@@ -13,19 +13,76 @@ enum ListTarget: String, ExpressibleByArgument, CaseIterable {
 public struct FcapCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "fcap",
-        abstract: "Screen OCR stream for AI agents"
+        abstract: "Screen OCR stream for AI agents",
+        discussion: """
+            Captures macOS screen content via ScreenCaptureKit, extracts text \
+            with Vision OCR, and streams results to stdout. Designed as a \
+            pipeline input source for CLI-based AI agents.
+
+            Output formats:
+              (default)    LLM-optimized text with [x,y] positions
+              --json       NDJSON for programmatic consumers (jq, scripts)
+              --text-only  Text only — no coordinates or confidence
+              --verbose    Add [x,y,w,h], confidence, and scale
+
+            Target priority: --app > --window > --display > primary display
+
+            Signals: SIGINT/SIGTERM → graceful exit (exit 0). \
+            Errors are written to stdout in the active format.
+
+            Exit codes: 0 normal, 1 runtime error, 2 usage error.
+
+            Examples:
+              fcap                          Continuous stream (every 1s)
+              fcap -n 1                     Single frame snapshot
+              fcap -n 1 --json              Single frame as NDJSON
+              fcap -l displays              List available displays
+              fcap -l windows               List visible windows
+              fcap -l windows --all         List all windows (unfiltered)
+              fcap --app com.apple.Safari   Capture Safari windows
+              fcap -n 10 -e 2               10 frames, every 2 seconds
+              fcap --json | jq .            Pipe NDJSON to jq
+            """
     )
 
-    @Option var display: UInt32?
-    @Option var window: UInt32?
-    @Option var app: String?
-    @Option(name: [.short, .long]) var list: ListTarget?
-    @Option(name: [.customShort("n"), .long]) var count: Int?
-    @Option(name: [.customShort("e"), .long]) var every: Int = 1
-    @Flag var json = false
-    @Flag var verbose = false
-    @Flag var textOnly = false
-    @Flag var all = false
+    @Option(help: ArgumentHelp("Capture specific display.", valueName: "id"))
+    var display: UInt32?
+
+    @Option(help: ArgumentHelp("Capture specific window.", valueName: "id"))
+    var window: UInt32?
+
+    @Option(help: ArgumentHelp("Capture all windows of an application.", valueName: "bundle-id"))
+    var app: String?
+
+    @Option(name: [.short, .long], help: ArgumentHelp(
+        "List available targets and exit.",
+        valueName: "displays|windows"
+    ))
+    var list: ListTarget?
+
+    @Option(name: [.customShort("n"), .long], help: ArgumentHelp(
+        "Number of frames to capture (default: continuous).",
+        valueName: "n"
+    ))
+    var count: Int?
+
+    @Option(name: [.customShort("e"), .long], help: ArgumentHelp(
+        "Seconds between frames (minimum 1).",
+        valueName: "seconds"
+    ))
+    var every: Int = 1
+
+    @Flag(help: "Output as NDJSON instead of text.")
+    var json = false
+
+    @Flag(help: "Show full coordinates [x,y,w,h], confidence, and scale.")
+    var verbose = false
+
+    @Flag(help: "Output text only — no coordinates, confidence, or cursor.")
+    var textOnly = false
+
+    @Flag(help: "Show all windows in discovery (skip default filter).")
+    var all = false
 
     var resolvedOutputFormat: OutputFormat {
         OutputFormat.resolve(json: json, verbose: verbose, textOnly: textOnly)
