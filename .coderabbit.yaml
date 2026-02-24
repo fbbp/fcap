@@ -1,0 +1,99 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit config template — aligned with ~/.claude/rules/*
+# Deploy: copy to target repo root as .coderabbit.yaml
+#
+language: "ja-JP"
+early_access: false
+
+reviews:
+  profile: "assertive"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  review_details: true
+  collapse_walkthrough: true
+  sequence_diagrams: true
+  changed_files_summary: true
+  assess_linked_issues: true
+  auto_apply_labels: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    ignore_title_keywords:
+      - "WIP"
+      - "DO NOT MERGE"
+      - "DRAFT"
+
+  path_instructions:
+    # Security: all source files
+    - path: "**/*.{swift,go,py,ts,js,rs,sh}"
+      instructions: |
+        Security review (OWASP Top 10):
+        - No hardcoded secrets (API keys, passwords, tokens)
+        - All user inputs validated and sanitized
+        - Injection prevention (SQL, command, path traversal)
+        - Authentication/authorization checks present
+        - Error messages don't leak sensitive data
+        - Secrets use env vars, Keychain, or Secret Manager
+
+    # Swift
+    - path: "**/*.swift"
+      instructions: |
+        - Swift 6.2 concurrency: check @MainActor / @concurrent / nonisolated usage
+        - Prefer structured concurrency (async let, TaskGroup) over unstructured Task {}
+        - SwiftData/SwiftUI: follow WWDC25 patterns
+
+    # Python
+    - path: "**/*.py"
+      instructions: |
+        - Type hints on public functions
+        - async: check proper await, no blocking calls in async context
+
+    # Go
+    - path: "**/*.go"
+      instructions: |
+        - Check error handling: no silently ignored errors
+        - Verify context.Context propagation
+        - Ensure goroutine leaks are prevented (defer, select with done channel)
+
+    # Rust
+    - path: "**/*.rs"
+      instructions: |
+        - Check unsafe blocks are justified and minimal
+        - Error handling: prefer ? operator, avoid unwrap() in non-test code
+
+    # Shell
+    - path: "**/*.sh"
+      instructions: |
+        - Verify set -euo pipefail is present
+        - Check for unquoted variable expansions
+        - Validate user inputs before passing to commands
+
+    # Tests
+    - path: "**/*test*"
+      instructions: |
+        - Target 80% coverage minimum
+        - Check test isolation (no shared mutable state between tests)
+        - Verify mocks are correct and minimal
+        - TDD: tests should drive implementation, not the other way around
+
+    # Migrations / DB
+    - path: "**/migrations/**"
+      instructions: |
+        - Backwards compatible (no data loss on rollback)
+        - Check for missing indexes on foreign keys
+        - Validate NOT NULL constraints have defaults for existing rows
+
+  path_filters:
+    - "!**/*.lock"
+    - "!**/package-lock.json"
+    - "!**/yarn.lock"
+    - "!**/pnpm-lock.yaml"
+    - "!**/.claude/**"
+
+chat:
+  auto_reply: true
