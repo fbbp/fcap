@@ -5,7 +5,7 @@ import Vision
 private let logger = Logger(subsystem: "com.fcap", category: "OCREngine")
 
 /// OCR engine — extracted from ScreenCapturer for testability and concurrency safety.
-/// Static methods run on the cooperative thread pool, not on any actor's serial executor.
+/// Methods marked `@concurrent` run on the cooperative thread pool, not on any actor's serial executor.
 /// Testable with synthetic CGImage on headless CI (no display/TCC needed).
 public enum OCREngine {
 
