@@ -25,6 +25,8 @@ let package = Package(
         .executableTarget(name: "fcap", dependencies: ["fcapLib"], swiftSettings: commonSwiftSettings),
         .testTarget(name: "FastCapCoreTests", dependencies: ["FastCapCore"], swiftSettings: commonSwiftSettings),
         .testTarget(name: "fcapLibTests", dependencies: ["fcapLib"], swiftSettings: commonSwiftSettings),
+        // NB: commonSwiftSettings intentionally omitted — NonisolatedNonsendingByDefault
+        // breaks Process+Pipe+DispatchGroup subprocess capture in Swift Testing runtime.
         .testTarget(name: "E2ETests"),
     ]
 )
