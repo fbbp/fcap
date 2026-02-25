@@ -5,7 +5,7 @@ import Vision
 private let logger = Logger(subsystem: "com.fcap", category: "OCREngine")
 
 /// OCR engine — extracted from ScreenCapturer for testability and concurrency safety.
-/// Static methods run on the cooperative thread pool, not on any actor's serial executor.
+/// Methods marked `@concurrent` run on the cooperative thread pool, not on any actor's serial executor.
 /// Testable with synthetic CGImage on headless CI (no display/TCC needed).
 public enum OCREngine {
 
@@ -14,6 +14,7 @@ public enum OCREngine {
     /// Coordinates are normalized (0.0-1.0) and converted to top-left origin via manual y-flip.
     /// Returns an empty array when no text is detected (does not throw).
     /// Throws `CaptureError.ocrFailed` when the Vision request itself fails.
+    @concurrent
     public static func recognizeText(in image: CGImage) async throws -> [TextElement] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate

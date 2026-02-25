@@ -1,6 +1,10 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 
 import PackageDescription
+
+let commonSwiftSettings: [SwiftSetting] = [
+    .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+]
 
 let package = Package(
     name: "fast-cap",
@@ -13,14 +17,16 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0"),
     ],
     targets: [
-        .target(name: "FastCapCore"),
+        .target(name: "FastCapCore", swiftSettings: commonSwiftSettings),
         .target(name: "fcapLib", dependencies: [
             "FastCapCore",
             .product(name: "ArgumentParser", package: "swift-argument-parser"),
-        ]),
-        .executableTarget(name: "fcap", dependencies: ["fcapLib"]),
-        .testTarget(name: "FastCapCoreTests", dependencies: ["FastCapCore"]),
-        .testTarget(name: "fcapLibTests", dependencies: ["fcapLib"]),
+        ], swiftSettings: commonSwiftSettings),
+        .executableTarget(name: "fcap", dependencies: ["fcapLib"], swiftSettings: commonSwiftSettings),
+        .testTarget(name: "FastCapCoreTests", dependencies: ["FastCapCore"], swiftSettings: commonSwiftSettings),
+        .testTarget(name: "fcapLibTests", dependencies: ["fcapLib"], swiftSettings: commonSwiftSettings),
+        // NB: commonSwiftSettings intentionally omitted — NonisolatedNonsendingByDefault
+        // breaks Process+Pipe+DispatchGroup subprocess capture in Swift Testing runtime.
         .testTarget(name: "E2ETests"),
     ]
 )
