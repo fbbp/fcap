@@ -14,6 +14,7 @@ public enum OCREngine {
     /// Coordinates are normalized (0.0-1.0) and converted to top-left origin via manual y-flip.
     /// Returns an empty array when no text is detected (does not throw).
     /// Throws `CaptureError.ocrFailed` when the Vision request itself fails.
+    @concurrent
     public static func recognizeText(in image: CGImage) async throws -> [TextElement] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
