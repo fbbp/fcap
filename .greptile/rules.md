@@ -1,3 +1,5 @@
+# Rules
+
 ## Architecture
 
 - `FastCapCore` = domain layer (no I/O). `fcapLib` = CLI layer (ArgumentParser, NDJSON output).
@@ -6,7 +8,7 @@
 ## Testing
 
 - Run with `FCAP_TCC_TESTS=1 swift test` (requires Screen Recording permission).
-- TDD: Kent Beck style vertical slicing. One test → one implementation → repeat.
+- TDD: Kent-Beck-style vertical slicing. One test → one implementation → repeat.
 
 ## Error Handling
 
