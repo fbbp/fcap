@@ -1,0 +1,26 @@
+{
+  "files": [
+    {
+      "path": "docs/requirements.md",
+      "description": "Product spec: NDJSON schema, modes, error codes, signal handling, stdout delivery guarantees"
+    },
+    {
+      "path": "docs/review-brief.md",
+      "description": "Review checklist and quality criteria"
+    },
+    {
+      "path": "CLAUDE.md",
+      "description": "Project structure, conventions, and development workflow"
+    },
+    {
+      "path": "Package.swift",
+      "description": "Target structure, Swift 6.2 settings, NonisolatedNonsendingByDefault configuration",
+      "scope": ["**/*.swift"]
+    },
+    {
+      "path": ".claude/rules/architecture.md",
+      "description": "Package boundary constraint: FastCapCore must have no I/O",
+      "scope": ["Sources/FastCapCore/**"]
+    }
+  ]
+}
