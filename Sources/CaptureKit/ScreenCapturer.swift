@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreImage
 import CoreMedia
 import FastCapCore
+import Foundation
 import OSLog
 import ScreenCaptureKit
 
