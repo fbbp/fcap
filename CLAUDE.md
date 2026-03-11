@@ -14,9 +14,13 @@ FCAP_TCC_TESTS=1 swift test   # TCC 付き (Screen Recording 権限 + 実ディ�
 
 | Target | Role |
 |--------|------|
-| `FastCapCore` | ドメイン層 — キャプチャ・OCR・ディスカバリ。I/O なし |
-| `fcapLib` | CLI 層 — ArgumentParser, NDJSONWriter, TextFormatter |
+| `FastCapCore` | 共有ドメイン型 — Frame, Errors, CaptureConfig, Discovery, ScreenPermission |
+| `CaptureKit` | ScreenCaptureKit wrapper — ScreenCapturer, ScreenDiscovery, TerminalExclusion |
+| `OCRKit` | Vision OCR wrapper — OCREngine |
+| `fcapLib` | CLI 層 — CapturePipeline, ArgumentParser, NDJSONWriter, TextFormatter |
 | `fcap` | エントリポイント (`FcapCLI.swift` のみ) |
+
+依存: `CaptureKit` → `FastCapCore`, `OCRKit` → `FastCapCore`, `fcapLib` → 全3モジュール
 
 ## Reference
 

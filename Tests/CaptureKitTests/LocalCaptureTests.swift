@@ -1,7 +1,8 @@
+import FastCapCore
 import Foundation
 import Testing
 
-@testable import FastCapCore
+@testable import CaptureKit
 
 @Suite("Local Capture Tests")
 struct LocalCaptureTests {
@@ -32,37 +33,37 @@ struct LocalCaptureTests {
     }
 
     @Test(
-        "ScreenCapturer captures one frame from primary display",
+        "ScreenCapturer captures one image from primary display",
         .enabled(if: ProcessInfo.processInfo.environment["FCAP_TCC_TESTS"] != nil)
     )
-    func captureOneFrame() async throws {
+    func captureOneImage() async throws {
         let config = CaptureConfig(source: .primaryDisplay, frameInterval: 1.0)
         let capturer = try await ScreenCapturer(config: config)
-        var frameCount = 0
-        for try await frame in await capturer.frames().prefix(1) {
-            #expect(frame.metadata.width > 0)
-            #expect(frame.metadata.height > 0)
-            #expect(frame.metadata.scale > 0)
-            #expect(frame.sequenceNumber >= 1)
+        var imageCount = 0
+        for try await captured in await capturer.capturedImages().prefix(1) {
+            #expect(captured.width > 0)
+            #expect(captured.height > 0)
+            #expect(captured.scaleFactor > 0)
+            #expect(captured.sequenceNumber >= 1)
             // Display mode: window metadata should be nil
-            #expect(frame.metadata.windowID == nil)
-            #expect(frame.metadata.windowTitle == nil)
-            #expect(frame.metadata.bundleID == nil)
-            frameCount += 1
+            #expect(captured.windowID == nil)
+            #expect(captured.windowTitle == nil)
+            #expect(captured.bundleID == nil)
+            imageCount += 1
         }
-        #expect(frameCount == 1)
+        #expect(imageCount == 1)
     }
 
     @Test(
-        "Continuous capture: 3 frames with increasing seq numbers",
+        "Continuous capture: 3 images with increasing seq numbers",
         .enabled(if: ProcessInfo.processInfo.environment["FCAP_TCC_TESTS"] != nil)
     )
     func continuousCapture() async throws {
         let config = CaptureConfig(source: .primaryDisplay, frameInterval: 1.0)
         let capturer = try await ScreenCapturer(config: config)
         var seqNumbers: [Int] = []
-        for try await frame in await capturer.frames().prefix(3) {
-            seqNumbers.append(frame.sequenceNumber)
+        for try await captured in await capturer.capturedImages().prefix(3) {
+            seqNumbers.append(captured.sequenceNumber)
         }
         #expect(seqNumbers.count == 3)
         // Verify strictly increasing (may have gaps from skipped frames)
@@ -82,12 +83,12 @@ struct LocalCaptureTests {
             autoExcludeTerminal: true
         )
         let capturer = try await ScreenCapturer(config: config)
-        var frameCount = 0
-        for try await frame in await capturer.frames().prefix(1) {
-            #expect(frame.metadata.width > 0)
-            frameCount += 1
+        var imageCount = 0
+        for try await captured in await capturer.capturedImages().prefix(1) {
+            #expect(captured.width > 0)
+            imageCount += 1
         }
-        #expect(frameCount == 1)
+        #expect(imageCount == 1)
     }
 
     @Test(
@@ -108,10 +109,10 @@ struct LocalCaptureTests {
             autoExcludeTerminal: false
         )
         let capturer = try await ScreenCapturer(config: config)
-        for try await frame in await capturer.frames().prefix(1) {
-            #expect(frame.metadata.width > 0)
-            #expect(frame.metadata.height > 0)
-            #expect(frame.metadata.windowID == target.id)
+        for try await captured in await capturer.capturedImages().prefix(1) {
+            #expect(captured.width > 0)
+            #expect(captured.height > 0)
+            #expect(captured.windowID == target.id)
         }
     }
 
@@ -128,12 +129,12 @@ struct LocalCaptureTests {
             autoExcludeTerminal: false
         )
         let capturer = try await ScreenCapturer(config: config)
-        for try await frame in await capturer.frames().prefix(1) {
-            #expect(frame.metadata.width > 0)
-            #expect(frame.metadata.height > 0)
-            #expect(frame.metadata.bundleID == finderBundleID)
+        for try await captured in await capturer.capturedImages().prefix(1) {
+            #expect(captured.width > 0)
+            #expect(captured.height > 0)
+            #expect(captured.bundleID == finderBundleID)
             // Application mode: windowID is nil, bundleID is set
-            #expect(frame.metadata.windowID == nil)
+            #expect(captured.windowID == nil)
         }
     }
 }
