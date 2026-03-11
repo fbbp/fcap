@@ -61,11 +61,9 @@ func createTestImage(
         // CoreGraphics uses bottom-left origin
         let origin: CGPoint
         if let textOrigin {
-            // textOrigin is in top-left coordinate space; convert to CG bottom-left
             let cgY = CGFloat(height) - textOrigin.y - fontSize - CGFloat(index) * lineHeight
             origin = CGPoint(x: textOrigin.x, y: cgY)
         } else {
-            // Default: horizontally left-padded, vertically centered
             let totalTextHeight = CGFloat(lines.count) * lineHeight
             let startY = (CGFloat(height) + totalTextHeight) / 2 - fontSize
             let cgY = startY - CGFloat(index) * lineHeight

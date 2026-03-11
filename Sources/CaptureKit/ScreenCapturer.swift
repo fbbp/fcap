@@ -1,24 +1,51 @@
 import CoreGraphics
 import CoreImage
 import CoreMedia
+import FastCapCore
+import Foundation
 import OSLog
 import ScreenCaptureKit
 
-// MARK: - Internal types
+// MARK: - CapturedImage
 
+/// Raw screen capture output before OCR processing.
 /// @unchecked Sendable: CGImage is immutable + atomic refcount.
 /// OCREngine.recognizeText(in:) already crosses this boundary (OCREngine.swift:17).
-struct CapturedImage: @unchecked Sendable {
-    let image: CGImage
-    let sequenceNumber: Int
-    let timestamp: Date
-    let width: Int
-    let height: Int
-    let scaleFactor: Double
-    let cursorPosition: CGPoint?
-    let windowID: CGWindowID?
-    let windowTitle: String?
-    let bundleID: String?
+package struct CapturedImage: @unchecked Sendable {
+    package let image: CGImage
+    package let sequenceNumber: Int
+    package let timestamp: Date
+    package let width: Int
+    package let height: Int
+    package let scaleFactor: Double
+    package let cursorPosition: CGPoint?
+    package let windowID: CGWindowID?
+    package let windowTitle: String?
+    package let bundleID: String?
+
+    package init(
+        image: CGImage,
+        sequenceNumber: Int,
+        timestamp: Date,
+        width: Int,
+        height: Int,
+        scaleFactor: Double,
+        cursorPosition: CGPoint?,
+        windowID: CGWindowID?,
+        windowTitle: String?,
+        bundleID: String?
+    ) {
+        self.image = image
+        self.sequenceNumber = sequenceNumber
+        self.timestamp = timestamp
+        self.width = width
+        self.height = height
+        self.scaleFactor = scaleFactor
+        self.cursorPosition = cursorPosition
+        self.windowID = windowID
+        self.windowTitle = windowTitle
+        self.bundleID = bundleID
+    }
 }
 
 /// Wraps a non-Sendable value for use in @Sendable closures.
@@ -167,7 +194,7 @@ public actor ScreenCapturer {
 
     private enum StreamState {
         case idle
-        case active(AsyncThrowingStream<Frame, Error>.Continuation)
+        case active(AsyncThrowingStream<CapturedImage, Error>.Continuation)
         case consumed
     }
 
@@ -316,21 +343,22 @@ public actor ScreenCapturer {
         streamOutput = nil
     }
 
-    public func frames() -> AsyncThrowingStream<Frame, Error> {
+    /// Returns a stream of raw captured images (Stage 1 only).
+    /// OCR processing is handled downstream by CapturePipeline (fcapLib).
+    package func capturedImages() -> AsyncThrowingStream<CapturedImage, Error> {
         // W15: Only allow single use; return empty stream if not idle
         guard case .idle = state else {
             return AsyncThrowingStream { $0.finish() }
         }
 
-        // Stage 1: Raw stream — captures CGImages from SCStream delegate
-        let (rawStream, rawContinuation) = AsyncThrowingStream<CapturedImage, Error>.makeStream(
+        let (imageStream, imageContinuation) = AsyncThrowingStream<CapturedImage, Error>.makeStream(
             of: CapturedImage.self,
             bufferingPolicy: .bufferingNewest(1)
         )
 
         // Create StreamOutput delegate
         let streamOutput = StreamOutput(
-            continuation: rawContinuation,
+            continuation: imageContinuation,
             normalizationBounds: normalizationBounds,
             scaleFactor: displayScale,
             windowID: captureWindowID,
@@ -339,7 +367,7 @@ public actor ScreenCapturer {
         )
         self.streamOutput = streamOutput
 
-        // W10: Create SCStream in frames(), not in init
+        // W10: Create SCStream in capturedImages(), not in init
         let scStream = SCStream(
             filter: contentFilter,
             configuration: streamConfig,
@@ -354,7 +382,7 @@ public actor ScreenCapturer {
                 streamOutput, type: .screen, sampleHandlerQueue: delegateQueue
             )
         } catch {
-            rawContinuation.finish(throwing: CaptureError.streamFailed(
+            imageContinuation.finish(throwing: CaptureError.streamFailed(
                 description: error.localizedDescription))
             state = .consumed
             self.scStream = nil
@@ -364,108 +392,33 @@ public actor ScreenCapturer {
             return AsyncThrowingStream { $0.finish(throwing: streamError) }
         }
 
-        // Stage 2: Frame stream — consumer-facing, delivers OCR-processed frames
-        let (frameStream, frameContinuation) = AsyncThrowingStream<Frame, Error>.makeStream(
-            of: Frame.self
-        )
-
         // C6: Wrap SCStream for @Sendable closure / Task capture (non-Sendable)
         let streamBox = UncheckedSendableBox(value: scStream)
 
-        // W-3: Set base cleanup handler before returning frameStream.
-        // If consumer cancels before the inner Task runs, this ensures
-        // rawStream termination and SCStream stop. innerTask doesn't exist
-        // yet, but rawContinuation.finish() will naturally unblock it if created later.
+        // W-3: Cleanup handler — stop SCStream and mark consumed on termination.
         // INVARIANT: All operations in onTermination handlers MUST be idempotent.
-        // Both base (here) and full (after innerTask creation) handlers may fire
-        // if stream terminates between assignments.
-        frameContinuation.onTermination = { @Sendable [weak self] _ in
-            rawContinuation.finish()
+        imageContinuation.onTermination = { @Sendable [weak self] _ in
             Task { try? await streamBox.value.stopCapture() }
             Task { await self?.markConsumed() }
         }
 
-        // Start capture and inner pipeline in a Task
-        // (frames() is synchronous from caller's perspective)
+        // Start capture in a Task (capturedImages() is synchronous from caller's perspective)
         Task { [streamBox] in
             do {
                 try await streamBox.value.startCapture()
             } catch {
-                // W8: startCapture failure → finish both continuations
-                rawContinuation.finish(
-                    throwing: CaptureError.streamFailed(
-                        description: error.localizedDescription))
-                frameContinuation.finish(
+                // W8: startCapture failure → finish continuation
+                imageContinuation.finish(
                     throwing: CaptureError.streamFailed(
                         description: error.localizedDescription))
                 self.state = .consumed
                 self.scStream = nil
                 self.streamOutput = nil
-                return
-            }
-
-            // R2: Task.detached — run on cooperative pool, not actor executor
-            // V4: All captured values are Sendable
-            let innerTask = Task.detached {
-                // [C-3] OCR failure counter: 3 consecutive failures → terminate
-                var consecutiveOCRFailures = 0
-
-                do {
-                    for try await captured in rawStream {
-                        // W12r3: Check cancellation
-                        if Task.isCancelled {
-                            frameContinuation.finish()
-                            return
-                        }
-
-                        do {
-                            let text = try await OCREngine.recognizeText(
-                                in: captured.image)
-                            consecutiveOCRFailures = 0
-                            // text may be [] for blank screens — valid, emit frame
-                            let frame = Frame(
-                                timestamp: captured.timestamp,
-                                sequenceNumber: captured.sequenceNumber,
-                                metadata: FrameMetadata(
-                                    width: captured.width,
-                                    height: captured.height,
-                                    scale: captured.scaleFactor,
-                                    windowID: captured.windowID,
-                                    windowTitle: captured.windowTitle,
-                                    bundleID: captured.bundleID,
-                                    cursorPosition: captured.cursorPosition
-                                ),
-                                textContent: text
-                            )
-                            frameContinuation.yield(frame)
-                        } catch {
-                            consecutiveOCRFailures += 1
-                            if consecutiveOCRFailures >= 3 {
-                                frameContinuation.finish(
-                                    throwing: CaptureError.ocrFailed)
-                                return
-                            }
-                            continue  // skip frame, seq gap signals consumer
-                        }
-                    }
-                    frameContinuation.finish()
-                } catch {
-                    // C7: Propagate stream errors to consumer
-                    frameContinuation.finish(throwing: error)
-                }
-            }
-
-            // C4, R3, W-1, W-3: Full cleanup handler with innerTask + actor state
-            frameContinuation.onTermination = { @Sendable [weak self] _ in
-                rawContinuation.finish()
-                innerTask.cancel()
-                Task { try? await streamBox.value.stopCapture() }
-                Task { await self?.markConsumed() }
             }
         }
 
-        state = .active(frameContinuation)
+        state = .active(imageContinuation)
 
-        return frameStream
+        return imageStream
     }
 }

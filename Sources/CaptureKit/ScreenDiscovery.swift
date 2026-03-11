@@ -1,4 +1,5 @@
 import CoreGraphics
+import FastCapCore
 import ScreenCaptureKit
 
 public enum ScreenDiscovery {

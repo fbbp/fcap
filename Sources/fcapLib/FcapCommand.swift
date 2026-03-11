@@ -1,4 +1,5 @@
 import ArgumentParser
+import CaptureKit
 import CoreGraphics
 import Dispatch
 import FastCapCore
@@ -262,13 +263,16 @@ public struct FcapCommand: AsyncParsableCommand {
 
         do {
             let capturer = try await ScreenCapturer(config: config)
+            let frameStream = CapturePipeline.frames(
+                from: await capturer.capturedImages()
+            )
 
             if let count {
-                for try await frame in await capturer.frames().prefix(count) {
+                for try await frame in frameStream.prefix(count) {
                     guard emitFrame(frame, format: format) else { break }
                 }
             } else {
-                for try await frame in await capturer.frames() {
+                for try await frame in frameStream {
                     guard emitFrame(frame, format: format) else { break }
                 }
             }
