@@ -1,11 +1,13 @@
 # fcap
 
-Screen OCR → NDJSON stream for AI agents. Swift 6 / ScreenCaptureKit / Vision.
+Screen understanding for AI agents. macOS CLI — Swift 6.2 / ScreenCaptureKit / Vision / Accessibility API.
 
-## Quick Start
+## Build & Test
 
 ```
-FCAP_TCC_TESTS=1 swift test   # TCC 付き（Screen Recording 権限 + 実ディスプレイ必要）
+swift build
+swift test                     # 通常テスト (TCC 不要)
+FCAP_TCC_TESTS=1 swift test   # TCC 付き (Screen Recording 権限 + 実ディスプレイ必要)
 ```
 
 ## Package Structure
@@ -14,18 +16,16 @@ FCAP_TCC_TESTS=1 swift test   # TCC 付き（Screen Recording 権限 + 実ディ
 |--------|------|
 | `FastCapCore` | ドメイン層 — キャプチャ・OCR・ディスカバリ。I/O なし |
 | `fcapLib` | CLI 層 — ArgumentParser, NDJSONWriter, TextFormatter |
-| `fcap` | エントリポイント (`Main.swift` のみ) |
+| `fcap` | エントリポイント (`FcapCLI.swift` のみ) |
 
 ## Reference
 
-- `docs/requirements.md` — 仕様: NDJSON スキーマ、モード、エラーコード、シグナル処理、stdout 配信保証
-- `docs/review-brief.md` — レビュー観点チェックリスト
+- `docs/requirements.md` — 仕様 (NDJSON スキーマ、モード、エラーコード、シグナル処理)
+- `docs/discovery-*.md` — Discovery Records (M-scale タスクの設計決定)
 
-### Archived (Obsidian `notes/fcap-*.md`)
+### Decision History (Obsidian `$OBSIDIAN_VAULT/notes/fcap-*.md`)
 
-Core 実装完了に伴い Obsidian に移動。git history にも残存。
-
-- `fcap-architecture-supplement` — 設計: Package 構成、Public API、CLI 層責務、テスト構成
-- `fcap-master-plan` — 実装計画: PR 依存グラフ、各 PR スコープ
-- `fcap-remarks` — 判断根拠: 設計判断と棄却案、調査・計測結果
-- `fcap-future-solution` — 将来構想: macOS Agent Control Stack / GateKeeper 統合パス
+- `fcap-remarks` — 設計判断と棄却案、調査・計測結果
+- `fcap-architecture-supplement` — Package 構成、Public API、CLI 層責務、テスト構成
+- `fcap-master-plan` — 実装計画、PR 依存グラフ
+- `fcap-future-solution` — macOS Agent Control Stack / GateKeeper 統合パス
