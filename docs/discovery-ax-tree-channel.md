@@ -16,12 +16,12 @@
 
 | Category | Items |
 |----------|-------|
-| **In** | AXTreeKit モジュール新設 (独立 library product、依存ゼロ)、AXUIElement ツリー走査 (`AXTreeEngine` static enum、**BFS 幅優先**)、`AXNode` ツリー型 (role/subrole/name/value/actions/state/frame/children、AXTreeKit 所有 — 詳細は §AXNode 情報設計)、`AXSnapshot` (root: AXNode + truncated + errors、AXTreeKit 所有)、`AXTreeError` 型 (AXTreeKit 所有、※旧名 AXTreeError から改名 — ApplicationServices 同名型との衝突回避)、`AccessibilityPermission` (AXTreeKit 所有、protocol 化して DI 可)、`AXTreeConfig` (maxDepth/maxElements/timeout/maxValueLength、AXTreeKit 所有)、FastCapCore 廃止 (型を各 Kit に分配)、`TextElement` を OCRKit に移動、`OCRError` 新設 (OCRKit 所有)、`CaptureConfig` / `DisplayInfo` / `WindowInfo` / `ScreenPermission` / `CaptureError` を CaptureKit に移動、`Frame` / `FrameContent` enum を fcapLib に配置、エラー統合マッピング `UnifiedError` (fcapLib) + exit code 完全マッピング、`ProcessResolver` (bundleID ↔ pid_t 双方向解決、fcapLib)、`AXPipeline` (fcapLib)、権限ベース自動判定 CLI (v1.0: AX 優先)、`--ax-only` / `--ocr-only` override (排他)、`--app` / `--pid` (排他) / デフォルト=フォアグラウンド、Package.swift に AXTreeKit / OCRKit / CaptureKit を library product として公開、NDJSON 出力に `schemaVersion: 1`、ユニットテスト + TCC テスト (`FCAP_AX_TCC_TESTS` env var) |
+| **In** | AXTreeKit モジュール新設 (独立 library product、他 Kit 依存ゼロ・外部 SPM 依存なし — ApplicationServices は macOS 標準)、AXUIElement ツリー走査 (`AXTreeEngine` static enum、**BFS 幅優先**)、`AXNode` ツリー型 (role/subrole/name/value/actions/state/frame/children、AXTreeKit 所有 — 詳細は §AXNode 情報設計)、`AXSnapshot` (root: AXNode + truncated + errors、AXTreeKit 所有)、`AXTreeError` 型 (AXTreeKit 所有、※旧名 AXError から改名 — ApplicationServices 同名型との衝突回避)、`AccessibilityPermission` (AXTreeKit 所有、protocol 化して DI 可)、`AXTreeConfig` (maxDepth/maxElements/timeout/maxValueLength、AXTreeKit 所有)、FastCapCore 廃止 (型を各 Kit に分配)、`TextElement` を OCRKit に移動、`OCRError` 新設 (OCRKit 所有)、`CaptureConfig` / `DisplayInfo` / `WindowInfo` / `ScreenPermission` / `CaptureError` を CaptureKit に移動、`Frame` / `FrameContent` enum を fcapLib に配置、エラー統合マッピング `UnifiedError` (fcapLib) + exit code 完全マッピング、`ProcessResolver` (bundleID ↔ pid_t 双方向解決、fcapLib)、`AXPipeline` (fcapLib)、権限ベース自動判定 CLI (v1.0: AX 優先)、`--ax-only` / `--ocr-only` override (排他)、`--app` / `--pid` (排他) / デフォルト=フォアグラウンド、Package.swift に AXTreeKit / OCRKit / CaptureKit を library product として公開、NDJSON 出力に `schemaVersion: 1`、ユニットテスト + TCC テスト (`FCAP_AX_TCC_TESTS` env var) |
 | **Out** | AXObserver (変更通知/リアルタイム監視) — 将来の delta streaming で導入、ax-role-prefix-format — 別 PR、delta-text-format — 別 PR、non-text-element-description — 別 PR、AX 経由の操作実行 (PerformAction) — 読み取り専用に限定、OCR + AX の重複排除/融合 — GateKeeper (別リポ) の責務、共有 protocol による DI — クロージャ注入で代替、FastCapCore の library product 維持 — 廃止する、`--combined` フラグ — v2.0 GateKeeper が fcap を subprocess として呼ぶ際の IF (v1.0 スコープ外) |
 
 ### モジュール構造 (実装後)
 
-```
+```text
 AXTreeKit/   (独立 product, ApplicationServices のみ)
 ├── AXTreeEngine.swift
 ├── AXNode.swift
@@ -59,7 +59,7 @@ fcapLib/     (統合層, 全 Kit を import)
 └── ...
 ```
 
-```
+```text
 依存グラフ:
 
 CaptureKit    OCRKit    AXTreeKit
@@ -325,7 +325,7 @@ sequenceDiagram
 | レベル | 条件 | 対応 |
 |--------|------|------|
 | **Root 到達失敗** | `AXUIElementCreateApplication` → 属性取得で kAXErrorCannotComplete / kAXErrorInvalidUIElement | fatal: `AXTreeError.treeFailed` を throw |
-| **個別属性欠損** | 特定 attribute が unsupported / 型不一致 / 値なし | 正規化: role→`"AXUnknown"`, label→`nil`, value→`nil`, actions→`[]`, bool属性→`false` |
+| **個別属性欠損** | 特定 attribute が unsupported / 型不一致 / 値なし | 正規化: role→`"AXUnknown"`, name→`nil`, value→`nil`, actions→`[]`, bool属性→`nil` |
 | **Subtree 走査失敗** | children 取得中にエラー (子要素が stale 等) | skip: 該当ノードを省略、`AXSnapshot.errors` にエラー内容を記録して続行 |
 
 ### 異常系: --ocr-only + Screen Recording 権限なし
@@ -496,10 +496,10 @@ modularize-fastcapcore (PR #76) で CaptureKit/OCRKit/FastCapCore に分割し�
 
 これを踏まえ、FastCapCore を廃止して各 Kit が型を自己所有する module-first 構造に移行する。各 Kit は独立した SPM library product として公開され、消費者は必要な Kit だけ import できる:
 
-```
-import AXTreeKit   → ApplicationServices のみリンク、Accessibility 権限のみ
-import OCRKit      → Vision のみリンク、権限不要 (CGImage を渡すだけ)
-import CaptureKit  → ScreenCaptureKit のみリンク、Screen Recording 権限
+```swift
+import AXTreeKit   // → ApplicationServices のみリンク、Accessibility 権限のみ
+import OCRKit      // → Vision のみリンク、権限不要 (CGImage を渡すだけ)
+import CaptureKit  // → ScreenCaptureKit のみリンク、Screen Recording 権限
 ```
 
 不要なフレームワークがリンクされないため、不要な権限の話自体が存在しない。
@@ -512,7 +512,7 @@ GateKeeper を別リポ・別プロセスに確定したことで、以下の設
 - FastCapCore を維持する理由がなくなった → 各 Kit の独立性を最大化
 - JSON スキーマが唯一の契約 → Swift 型の共有による密結合を回避
 
-```
+```text
 v1.0:  fcap (AX 優先 / OCR フォールバック) ──stdout NDJSON──→ AI Agent
 v2.0:  fcap (AX + OCR) ──stdout NDJSON──→ GateKeeper (別プロセス) ──→ AI Agent
 ```
@@ -564,7 +564,7 @@ module-first で FastCapCore を廃止する際の既知リスク:
 
 4 PR に分割。各 PR が明確な不変条件を持ち、green → green で遷移する。
 
-```
+```text
 PR 1: refactor: module-first restructure    PR 3: feat: AXTreeKit (PR1 と並行可)
   ↓ merge                                     ↓ merge
 PR 2: refactor: FrameContent enum化           │
